@@ -1,7 +1,7 @@
 import { ItemView, Notice, type WorkspaceLeaf } from "obsidian";
 import { createModel, recomputeUsedRange, setRaw, type GridModel } from "../model/GridModel";
 import { parseTable } from "../model/parse";
-import { formatNumber, numberOptions } from "../model/numbers";
+import { formatStoredNumber, numberOptions } from "../model/numbers";
 import {
 	consolidate,
 	pivot,
@@ -296,8 +296,8 @@ export class PivotView extends ItemView {
 	private format(value: number): string {
 		const settings = this.plugin.sidecar.settings;
 		return Number.isInteger(value)
-			? formatNumber(value, 0, settings.numberLocale)
-			: formatNumber(value, settings.defaultDecimals, settings.numberLocale);
+			? formatStoredNumber(value, 0, settings.numberLocale)
+			: formatStoredNumber(value, settings.defaultDecimals, settings.numberLocale);
 	}
 
 	private refresh(): void {

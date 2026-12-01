@@ -11,7 +11,7 @@ import {
 } from "obsidian";
 import { colName } from "../model/address";
 import { density, filledCount, getRaw, recomputeUsedRange, setRaw, shrinkToData, type Align, type GridModel } from "../model/GridModel";
-import { formatCompact, formatNumber, numberOptions } from "../model/numbers";
+import { formatCompact, formatStoredNumber, numberOptions } from "../model/numbers";
 import { conditionalEnabled, formulasEnabled, resolveTouchLayout, type StatusStat } from "../settings";
 import { parseTable } from "../model/parse";
 import { serializeTable } from "../model/serialize";
@@ -2103,7 +2103,9 @@ export class GridView extends ItemView {
 	private formatValue(value: number): string {
 		const settings = this.plugin.sidecar.settings;
 		const decimals = this.host?.getLayout().decimals ?? settings.defaultDecimals;
-		return Number.isInteger(value) ? formatNumber(value, 0, settings.numberLocale) : formatNumber(value, decimals, settings.numberLocale);
+		return Number.isInteger(value)
+			? formatStoredNumber(value, 0, settings.numberLocale)
+			: formatStoredNumber(value, decimals, settings.numberLocale);
 	}
 
 	private openTotals(): void {

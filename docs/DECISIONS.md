@@ -911,24 +911,33 @@ appear twice in the block.
 ## 47. The parser reads numbers in the locale the writer formats with
 
 The writer has always formatted results with `numberLocale` (`GridHost.formatValue` →
-`formatNumber`), while the parser only knew `decimalSeparator`. In a comma-grouping locale that
-made the plugin disagree with itself: `2500` was written as `2,500` and read back as 2.5, so
+`formatNumber`), while the parser never saw it. In a comma-grouping locale that made the plugin
+disagree with itself: `2500` was written as `2,500` and read back as 2.5, so
 `1,000 + 2,000 - 500` summed to `-497` with no error shown (issue #22). The locale now reaches
 `parseNumber` through `NumberParseOptions.locale`, and `numberOptions(settings)` is the single
 place that builds the pair — a caller cannot thread one without the other.
 
-Disambiguation gained one rule rather than a new mode: with a single separator in the text, the
-configured convention decides (an explicit decimal separator, else the locale), and that separator
-is grouping when it frames exactly a thousands group. So `1,234` under **Period** is 1234, `1,234`
-in `en-US`/`ja-JP` is 1234, and `1.234` in `de-DE` is 1234; `1.5` under a comma preference stays a
-decimal, `1,234` with no locale hint stays 1.234, and `cs-CZ` keeps a dot a decimal because it
-groups with a space. The grouping-shape check from decision 10 still runs afterwards, so no new
-branch can turn `07.07.2026` into a number.
+With a single separator in the text the locale decides: when the mark is the one it groups with and
+frames exactly a thousands group (1–3 digits before, no leading zero), it is grouping — `1,234` is
+1234 in `en-US`, `1.234` is 1234 in `de-DE`, `2 500` is 2500 in `cs-CZ`. Otherwise the lone mark is
+a decimal, even when it is the other mark than the locale's (`1.5` in `cs-CZ`, `1,5` in `en-US`),
+and with no locale hint it stays a decimal the way it always did. Two marks mean the rightmost is
+the decimal one. `en-IN` pairs are accepted for commas (`12,34,567`), because that locale writes
+them. The grouping-shape check from decision 10 still runs afterwards, so no branch can turn
+`07.07.2026` into a number.
 
-Only the reader changed. `Decimal separator` stays an input rule: the writer formats with
-`numberLocale`, and the parser lets the locale win where the writer has already spoken — three
-digits after the locale's grouping mark are grouping even when the separator setting names that
-same mark, so `2,500` under `en-US` with a comma preference is 2500, not 2.5. A decimal written
-under the other convention still follows the setting, so `1,234.5` from `en-US` with a comma
-preference is not numeric. The two settings are meant to describe one convention; making the
-writer honour the separator is the open alternative if that proves too subtle.
+## 48. A stored number carries no thousands separators
+
+Half of issue #22 was the writer: every integer result was formatted with grouping, which made the
+stored text depend on the locale and gave the parser a form it had to guess back.
+`formatStoredNumber` — the formatter every cell write goes through — turns grouping off, and
+`formatNumber` keeps it for display only (status bar, dialogs). `2500` and `1234,56` read the same
+wherever the note is opened, so the setting that remains, `Number locale`, is only about the
+decimal mark.
+
+The `Decimal separator` setting went with it. Once results are ungrouped its only job was to
+disagree with the locale about a single mark, and that disagreement was the bug. A human who wants
+a readable grouped table still has **Format numbers → Group thousands**, which is explicit and
+writes the separators into the text; the parser reads them back through the locale. The cost is
+readability for large numbers in the raw note — the deliberate trade for data that does not depend
+on the machine.

@@ -104,23 +104,18 @@ export function isoFromSerial(serial: number): string {
 }
 
 export interface NumberParseOptions {
-	/** `'auto'` resolves a single separator as decimal and a repeated one as grouping. */
-	decimalSeparator?: "auto" | "," | ".";
 	/**
-	 * The language tag the writer formats with. A lone separator this locale groups with is then
-	 * read as grouping: `formatNumber(2500, 0, "en-US")` writes `2,500`, and that has to read
-	 * back as 2500. `''` asks for the host locale, exactly as it does in `formatNumber`; leaving
+	 * The language tag the grid reads numbers in. A lone separator this locale groups with is read
+	 * as grouping, so `1,234` in `en-US` is 1234 — the form past versions wrote for 2500 and a
+	 * human still types. `''` asks for the host locale, exactly as `formatNumber` does; leaving
 	 * the field out keeps the settings-free reading.
 	 */
 	locale?: string;
 }
 
-/** The parser options a grid's number settings stand for; writer and parser must get the same pair. */
-export function numberOptions(settings: {
-	readonly numberLocale: string;
-	readonly decimalSeparator: "auto" | "," | ".";
-}): NumberParseOptions {
-	return { decimalSeparator: settings.decimalSeparator, locale: settings.numberLocale };
+/** The parser options a grid's number settings stand for; writer and parser must get the same locale. */
+export function numberOptions(settings: { readonly numberLocale: string }): NumberParseOptions {
+	return { locale: settings.numberLocale };
 }
 
 /**
@@ -129,10 +124,9 @@ export function numberOptions(settings: {
  * Separator disambiguation:
  * - both `,` and `.` present -> the rightmost one is the decimal separator;
  * - one separator, appearing more than once -> grouping (`1.234.567`);
- * - one separator, appearing once -> the settings decide. An explicit decimal separator makes the
- *   other one grouping when it frames exactly three digits (`1,234` is 1234 under a period), the
- *   number locale does the same for the character it groups with (`1,234` in `en-US`), and with
- *   neither of them the lone separator is decimal (`1,234` is 1.234, what a Czech user typed).
+ * - one separator, appearing once -> the locale decides which mark groups thousands: `1,234` is
+ *   1234 in `en-US` and 1.234 in `cs-CZ`. Without a locale hint it is decimal, which is what a
+ *   Czech user typed before the locale reached the parser.
  */
 export function parseNumber(text: string, opts: NumberParseOptions = {}): number | null {
 	let s = stripInlineMarkdown(stripObsidianComments(text));
@@ -154,7 +148,7 @@ export function parseNumber(text: string, opts: NumberParseOptions = {}): number
 		s = s.slice(1, -1);
 	}
 
-	const decSep = resolveDecimalSeparator(s, opts.decimalSeparator ?? "auto", opts.locale);
+	const decSep = resolveDecimalSeparator(s, opts.locale);
 	// `07.07.2026` is a date, not 07072026. A separator is only dropped as grouping when the digit
 	// runs it separates really are thousands groups.
 	if (!groupingIsValid(s, decSep)) return null;
@@ -247,41 +241,16 @@ function localeSeparators(locale: string): LocaleSeparators | null {
  * Picks the separator this text uses as its decimal point.
  *
  * The text speaks first when it can: two kinds of separator mean the rightmost is the decimal one,
- * and a repeated separator is grouping. Otherwise the configured convention decides — an explicit
- * decimal separator, else the number locale — and a single separator that frames exactly three
- * digits is grouping. That lone-separator case is the form the writer emits for every whole number
- * from 1,000 to 999,999 in a comma-grouping locale, so reading it as a decimal made the plugin
- * misread its own output (issue #22).
+ * and a repeated separator is grouping. A single separator is grouping only when it is the mark the
+ * locale groups with and frames exactly a thousands group; otherwise it is a decimal point, even
+ * when it is the other mark than the locale's (`1.5` in `cs-CZ`, `1,5` in `en-US`). With no locale
+ * hint a lone separator stays a decimal, the reading `1,234` had before the locale got here.
  */
-function resolveDecimalSeparator(s: string, pref: "auto" | "," | ".", locale?: string): "," | "." {
+function resolveDecimalSeparator(s: string, locale?: string): "," | "." {
 	const commas = countSeparator(s, ",");
 	const dots = countSeparator(s, ".");
 
-	if (pref !== "auto") {
-		const other = pref === "," ? "." : ",";
-		const mine = countSeparator(s, pref);
-		const theirs = countSeparator(s, other);
-		// A locale never uses one character for both marks, so a run of three digits after its
-		// grouping character can only be the writer's output — even when the setting names that
-		// same character as the decimal separator. `2,500` under `en-US` plus a comma preference
-		// is the writer's 2500, not 2.5 (review of #22).
-		const separators = locale === undefined ? null : localeSeparators(locale);
-		if (
-			separators !== null &&
-			mine > 0 &&
-			separators.group === pref &&
-			separators.decimal !== pref &&
-			groupsThousands(s, pref)
-		) {
-			return separators.decimal ?? other;
-		}
-		// `1,234` under a period is 1234: the other separator frames a thousands group.
-		if (theirs === 1 && groupsThousands(s, other)) return pref;
-		// `1.5` under a comma is a decimal point typed the other way, not a malformed group.
-		if (mine === 0 && theirs === 1) return other;
-		return pref;
-	}
-
+	// Two marks, one convention: the rightmost is the decimal separator in every layout.
 	if (commas > 0 && dots > 0) return s.lastIndexOf(",") > s.lastIndexOf(".") ? "," : ".";
 	if (locale !== undefined) {
 		const separators = localeSeparators(locale);
@@ -302,23 +271,35 @@ export function isNumeric(text: string, opts?: NumberParseOptions): boolean {
 	return parseNumber(text, opts) !== null;
 }
 
-/**
- * Formats a computed result for insertion into a cell.
- *
- * `locale` empty means "follow the host", which is what a Czech user wants — `Intl` then
- * produces `1 234,56` with a narrow no-break space, and `parseNumber` reads it back.
- */
-export function formatNumber(value: number, decimals: number, locale?: string): string {
+function render(value: number, decimals: number, locale: string | undefined, grouping: boolean): string {
 	const d = Math.max(0, Math.min(10, Math.round(decimals)));
 	try {
 		return new Intl.NumberFormat(locale && locale.length > 0 ? locale : undefined, {
 			minimumFractionDigits: d,
 			maximumFractionDigits: d,
-			useGrouping: true,
+			useGrouping: grouping,
 		}).format(value);
 	} catch {
 		return value.toFixed(d);
 	}
+}
+
+/**
+ * Formats a computed result for a cell.
+ *
+ * No thousands separators: the note stores text, and a grouped number is a locale-dependent form
+ * the parser would have to guess back. `2500` and `1234,56` read the same wherever the note is
+ * opened, and a human who wants grouping has **Format numbers** for that.
+ *
+ * `locale` empty means "follow the host"; it only decides the decimal mark.
+ */
+export function formatStoredNumber(value: number, decimals: number, locale?: string): string {
+	return render(value, decimals, locale, false);
+}
+
+/** Formats a number for display only (status bar, dialogs), grouped for readability. */
+export function formatNumber(value: number, decimals: number, locale?: string): string {
+	return render(value, decimals, locale, true);
 }
 
 /** Compact form for the status bar, where trailing zeros are noise. */

@@ -124,7 +124,7 @@ describe("matching", () => {
 		expect(ruleMatches(rule("<", "0"), "-5")).toBe(true);
 		expect(ruleMatches(rule("<=", "0"), "1")).toBe(false);
 		// The locale decides what a decimal mark is, exactly as it does for a formula.
-		expect(ruleMatches(rule(">", "12,4"), "12,50", { decimalSeparator: "," })).toBe(true);
+		expect(ruleMatches(rule(">", "12,4"), "12,50", { locale: "cs-CZ" })).toBe(true);
 	});
 
 	it("never matches a number against a cell that is not one", () => {
