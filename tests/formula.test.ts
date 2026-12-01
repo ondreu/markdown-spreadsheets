@@ -154,6 +154,14 @@ describe("expression language", () => {
 		expect(stripFormula(getRaw(m, 2, 0))).toBe("#VALUE!");
 	});
 
+	it("reads back the grouping the writer emits in a comma-grouping locale", () => {
+		// The repro from issue #22: 1,000 + 2,000 - 500 summed as 1 + 2 - 500.
+		const m = grid([["A"], ["1,000"], ["2,000"], ["500"]]);
+		setRaw(m, 4, 0, buildFormulaCell("", "A2+A3-A4"));
+		recalculate(m, { format: String, numberOpts: { decimalSeparator: "auto", locale: "ja-JP" } });
+		expect(stripFormula(getRaw(m, 4, 0))).toBe("2500");
+	});
+
 	it("aggregates skip text and empties", () => {
 		const m = model();
 		expect(evalAt(m, 5, 0, "SUM(B2:B4)")).toBe("5");

@@ -11,7 +11,7 @@ import {
 } from "obsidian";
 import { colName } from "../model/address";
 import { density, filledCount, getRaw, recomputeUsedRange, setRaw, shrinkToData, type Align, type GridModel } from "../model/GridModel";
-import { formatCompact, formatNumber } from "../model/numbers";
+import { formatCompact, formatNumber, numberOptions } from "../model/numbers";
 import { conditionalEnabled, formulasEnabled, resolveTouchLayout, type StatusStat } from "../settings";
 import { parseTable } from "../model/parse";
 import { serializeTable } from "../model/serialize";
@@ -942,7 +942,7 @@ export class GridView extends ItemView {
 			tables.push(i === this.siblingIndex ? model : this.siblingTables[next++]);
 		}
 		const result = recalculateWorkbook(tables, {
-			numberOpts: { decimalSeparator: this.plugin.sidecar.settings.decimalSeparator },
+			numberOpts: numberOptions(this.plugin.sidecar.settings),
 			format: (value) => host.formatValueFor(value),
 		});
 		return result.perTable[this.siblingIndex] ?? 0;
@@ -950,7 +950,7 @@ export class GridView extends ItemView {
 
 	private recalculateLocal(model: GridModel): number {
 		return recalculate(model, {
-			numberOpts: { decimalSeparator: this.plugin.sidecar.settings.decimalSeparator },
+			numberOpts: numberOptions(this.plugin.sidecar.settings),
 			format: (value) => this.host?.formatValueFor(value) ?? String(value),
 		}).changed.length;
 	}

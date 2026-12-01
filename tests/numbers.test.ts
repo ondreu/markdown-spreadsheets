@@ -4,6 +4,7 @@ import {
 	isoDateFromSerial,
 	isoFromSerial,
 	isNumeric,
+	numberOptions,
 	parseNumber,
 	serialFromIsoDate,
 	stripInlineMarkdown,
@@ -51,8 +52,50 @@ describe("parseNumber", () => {
 	});
 
 	it("honours an explicit decimal separator", () => {
-		expect(parseNumber("1,234", { decimalSeparator: "." })).toBe(1.234);
-		expect(parseNumber("1.234", { decimalSeparator: "," })).toBe(1.234);
+		// The other separator is grouping when it frames exactly three digits: that is the form the
+		// writer emits with 0 decimals, and reading it as a decimal corrupted sums (issue #22).
+		expect(parseNumber("1,234", { decimalSeparator: "." })).toBe(1234);
+		expect(parseNumber("1.234", { decimalSeparator: "," })).toBe(1234);
+		expect(parseNumber("1,234,567", { decimalSeparator: "." })).toBe(1234567);
+		// Fewer than three digits is a decimal point typed the other way, not a broken group.
+		expect(parseNumber("1,5", { decimalSeparator: "." })).toBe(1.5);
+		expect(parseNumber("1.5", { decimalSeparator: "," })).toBe(1.5);
+	});
+
+	it("reads the Indian grouping the writer emits", () => {
+		expect(parseNumber("12,34,567", { locale: "en-IN" })).toBe(1234567);
+		expect(parseNumber("9,99,999", { locale: "en-IN" })).toBe(999999);
+		expect(parseNumber("12,34,567.5", { locale: "en-IN" })).toBeCloseTo(1234567.5);
+	});
+
+	it("keeps a leading zero out of the grouping path", () => {
+		// `Intl` never writes `0,234`; it is 0.234 typed with the other mark, not 234.
+		expect(parseNumber("0,234", { decimalSeparator: "." })).toBe(0.234);
+		expect(parseNumber("0.234", { decimalSeparator: "," })).toBe(0.234);
+		expect(parseNumber("0,234", { locale: "en-US" })).toBe(0.234);
+	});
+
+	it("reads the writer's grouped form even when the settings disagree", () => {
+		// `en-US` writes 2500 as `2,500`; a comma preference must not turn that back into 2.5.
+		expect(parseNumber("2,500", { decimalSeparator: ",", locale: "en-US" })).toBe(2500);
+		expect(parseNumber("1,234,567", { decimalSeparator: ",", locale: "en-US" })).toBe(1234567);
+		// A locale that groups with a space leaves the declared comma a decimal.
+		expect(parseNumber("1,234", { decimalSeparator: ",", locale: "cs-CZ" })).toBe(1.234);
+	});
+
+	it("reads the grouped form the writer emits, through the locale", () => {
+		expect(parseNumber("2,500", { locale: "ja-JP" })).toBe(2500);
+		expect(parseNumber("2,500", { locale: "en-US" })).toBe(2500);
+		expect(parseNumber("2.500", { locale: "de-DE" })).toBe(2500);
+		expect(parseNumber("2 500", { locale: "cs-CZ" })).toBe(2500);
+	});
+
+	it("keeps a lone separator that does not group a decimal", () => {
+		expect(parseNumber("1,5", { locale: "en-US" })).toBe(1.5);
+		expect(parseNumber("1.5", { locale: "de-DE" })).toBe(1.5);
+		// cs-CZ groups with a space, so a dot is not its grouping character and stays a decimal.
+		expect(parseNumber("1,234", { locale: "cs-CZ" })).toBe(1.234);
+		expect(parseNumber("1,234", { locale: "not a locale" })).toBe(1.234);
 	});
 
 	it("sees through inline markdown and currency", () => {
@@ -78,6 +121,9 @@ describe("parseNumber", () => {
 			expect(parseNumber(text)).toBe(null);
 			expect(parseNumber(text, { decimalSeparator: "," })).toBe(null);
 			expect(parseNumber(text, { decimalSeparator: "." })).toBe(null);
+			// `de-DE` groups with a dot, the character these dates are written with.
+			expect(parseNumber(text, { locale: "de-DE" })).toBe(null);
+			expect(parseNumber(text, { locale: "en-US" })).toBe(null);
 		}
 	});
 
@@ -92,6 +138,40 @@ describe("parseNumber", () => {
 			const text = formatNumber(1234.56, 2, locale);
 			expect(parseNumber(text)).toBeCloseTo(1234.56);
 		}
+	});
+
+	it("round-trips what the grid writes at every precision", () => {
+		// The production shape: both settings, with a separator that matches the locale.
+		const locales = [
+			["cs-CZ", ","],
+			["en-US", "."],
+			["de-DE", ","],
+			["ja-JP", "."],
+			["fr-FR", ","],
+			["pl-PL", ","],
+			["en-IN", "."],
+		] as const;
+		for (const [locale, separator] of locales) {
+			const opts = numberOptions({ numberLocale: locale, decimalSeparator: separator });
+			for (const decimals of [0, 1, 2]) {
+				for (const value of [-2500, 0, 7, 1234, 1234.56, 2500, 1234567]) {
+					const text = formatNumber(value, decimals, locale);
+					const expected = Number(value.toFixed(decimals));
+					expect(parseNumber(text, opts), `${locale} ${decimals}d ${text}`).toBe(expected);
+				}
+			}
+		}
+	});
+});
+
+describe("numberOptions", () => {
+	it("hands the parser the same locale the writer formats with", () => {
+		expect(numberOptions({ numberLocale: "ja-JP", decimalSeparator: "auto" })).toEqual({
+			decimalSeparator: "auto",
+			locale: "ja-JP",
+		});
+		// An empty tag is the host locale on both sides, not "no hint".
+		expect(numberOptions({ numberLocale: "", decimalSeparator: "." })).toEqual({ decimalSeparator: ".", locale: "" });
 	});
 });
 

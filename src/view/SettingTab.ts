@@ -416,7 +416,7 @@ export class MarkdownSpreadsheetsSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Decimal separator")
 			.setDesc(
-				"How to read a number with a single separator. Automatic treats one separator as decimal and a repeated one as grouping.",
+				"How to read a number with a single separator. Automatic follows the number locale; an explicit choice wins, and the other separator is grouping when it frames three digits (`1,234` is 1234 with Period).",
 			)
 			.addDropdown((d) =>
 				d

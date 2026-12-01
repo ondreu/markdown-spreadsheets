@@ -1,6 +1,5 @@
 import { TFile, type Vault } from "obsidian";
-import type { NumberParseOptions } from "../model/numbers";
-import { formatNumber } from "../model/numbers";
+import { formatNumber, numberOptions } from "../model/numbers";
 import { applyConditionalFormats } from "../feature/conditional";
 import { parseTable } from "../model/parse";
 import { serializeTable } from "../model/serialize";
@@ -95,7 +94,7 @@ export class FormulaWatcher {
 		// `%%=…%%` is a formula, `%%cf…%%` a conditional rule; a note with neither is not ours.
 		if (!text.includes("%%=") && !text.includes("%%cf")) return 0;
 		const settings = this.settings();
-		const numberOpts: NumberParseOptions = { decimalSeparator: settings.decimalSeparator };
+		const numberOpts = numberOptions(settings);
 		try {
 			return await new Writer(this.vault).reformatAll(file, (tableText) => {
 				const model = parseTable(tableText);

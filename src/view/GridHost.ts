@@ -2,7 +2,7 @@ import { Component, MarkdownRenderer, Menu, moment, type App } from "obsidian";
 import { cellLabel, colName, rangeLabel } from "../model/address";
 import { cloneModel, getRaw, recomputeUsedRange, setRaw, type Align, type GridModel } from "../model/GridModel";
 import { fnv1a } from "../model/hash";
-import { formatNumber, type NumberParseOptions } from "../model/numbers";
+import { formatNumber, numberOptions, type NumberParseOptions } from "../model/numbers";
 import { conditionalEnabled, type MarkdownSpreadsheetsSettings } from "../settings";
 import type { TableLayout } from "../store/Sidecar";
 import { areasBlock, fromMarkdownTable, fromTsv, looksLikeGrid, shiftFormulas, toTsv, visibleRows } from "../feature/clipboard";
@@ -379,7 +379,7 @@ export class GridHost {
 	}
 
 	numberOpts(): NumberParseOptions {
-		return { decimalSeparator: this.ctx.settings.decimalSeparator };
+		return numberOptions(this.ctx.settings);
 	}
 
 	/* ------------------------------------------------------------------ zoom */
