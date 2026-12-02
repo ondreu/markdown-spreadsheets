@@ -144,14 +144,22 @@ describe("expression language", () => {
 		expect(evalAt(m, 5, 0, "B4 + 1")).toBe("1");
 	});
 
-	it("honours the decimal separator preference", () => {
-		const m = grid([["A"], ["1.234,5"]]);
+	it("reads a cell number in the locale's convention", () => {
+		const m = grid([["A"], ["1,234"]]);
 		setRaw(m, 2, 0, buildFormulaCell("", "A2*1"));
-		recalculate(m, { format: String, numberOpts: { decimalSeparator: "," } });
-		expect(stripFormula(getRaw(m, 2, 0))).toBe("1234.5");
-		// Under a dot preference the same text is not a number at all.
-		recalculate(m, { format: String, numberOpts: { decimalSeparator: "." } });
-		expect(stripFormula(getRaw(m, 2, 0))).toBe("#VALUE!");
+		recalculate(m, { format: String, numberOpts: { locale: "en-US" } });
+		expect(stripFormula(getRaw(m, 2, 0))).toBe("1234");
+		// A comma locale reads the same text as a decimal, which is what a Czech user typed.
+		recalculate(m, { format: String, numberOpts: { locale: "cs-CZ" } });
+		expect(stripFormula(getRaw(m, 2, 0))).toBe("1.234");
+	});
+
+	it("reads back the grouping the writer emits in a comma-grouping locale", () => {
+		// The repro from issue #22: 1,000 + 2,000 - 500 summed as 1 + 2 - 500.
+		const m = grid([["A"], ["1,000"], ["2,000"], ["500"]]);
+		setRaw(m, 4, 0, buildFormulaCell("", "A2+A3-A4"));
+		recalculate(m, { format: String, numberOpts: { locale: "ja-JP" } });
+		expect(stripFormula(getRaw(m, 4, 0))).toBe("2500");
 	});
 
 	it("aggregates skip text and empties", () => {

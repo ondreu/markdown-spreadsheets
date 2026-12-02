@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
 	formatNumber,
+	formatStoredNumber,
 	isoDateFromSerial,
 	isoFromSerial,
 	isNumeric,
+	numberOptions,
 	parseNumber,
 	serialFromIsoDate,
 	stripInlineMarkdown,
@@ -50,9 +52,32 @@ describe("parseNumber", () => {
 		expect(parseNumber("1,234")).toBe(1.234);
 	});
 
-	it("honours an explicit decimal separator", () => {
-		expect(parseNumber("1,234", { decimalSeparator: "." })).toBe(1.234);
-		expect(parseNumber("1.234", { decimalSeparator: "," })).toBe(1.234);
+	it("reads the grouped form past versions wrote, through the locale", () => {
+		// `2,500` is what 0.14.0 wrote for 2500 in a comma-grouping locale, and what a human types.
+		expect(parseNumber("2,500", { locale: "ja-JP" })).toBe(2500);
+		expect(parseNumber("2,500", { locale: "en-US" })).toBe(2500);
+		expect(parseNumber("2.500", { locale: "de-DE" })).toBe(2500);
+		expect(parseNumber("2 500", { locale: "cs-CZ" })).toBe(2500);
+	});
+
+	it("reads the Indian grouping the writer used to emit", () => {
+		expect(parseNumber("12,34,567", { locale: "en-IN" })).toBe(1234567);
+		expect(parseNumber("9,99,999", { locale: "en-IN" })).toBe(999999);
+		expect(parseNumber("12,34,567.5", { locale: "en-IN" })).toBeCloseTo(1234567.5);
+	});
+
+	it("keeps a leading zero out of the grouping path", () => {
+		// `Intl` never writes `0,234`; it is 0.234 typed with the other mark, not 234.
+		expect(parseNumber("0,234", { locale: "en-US" })).toBe(0.234);
+		expect(parseNumber("0.234", { locale: "de-DE" })).toBe(0.234);
+	});
+
+	it("keeps a lone separator that does not group a decimal", () => {
+		expect(parseNumber("1,5", { locale: "en-US" })).toBe(1.5);
+		expect(parseNumber("1.5", { locale: "de-DE" })).toBe(1.5);
+		// cs-CZ groups with a space, so a dot is not its grouping character and stays a decimal.
+		expect(parseNumber("1,234", { locale: "cs-CZ" })).toBe(1.234);
+		expect(parseNumber("1,234", { locale: "not a locale" })).toBe(1.234);
 	});
 
 	it("sees through inline markdown and currency", () => {
@@ -76,22 +101,47 @@ describe("parseNumber", () => {
 		// A dotted date used to lose its dots and export to Excel as 07072026.
 		for (const text of ["07.07.2026", "7.7.2026", "1.1.99", "2026-07-07", "07/07/2026", "10.000.5"]) {
 			expect(parseNumber(text)).toBe(null);
-			expect(parseNumber(text, { decimalSeparator: "," })).toBe(null);
-			expect(parseNumber(text, { decimalSeparator: "." })).toBe(null);
+			// `de-DE` groups with a dot, the character these dates are written with.
+			expect(parseNumber(text, { locale: "de-DE" })).toBe(null);
+			expect(parseNumber(text, { locale: "en-US" })).toBe(null);
+			expect(parseNumber(text, { locale: "cs-CZ" })).toBe(null);
 		}
 	});
 
 	it("still accepts well-formed grouping", () => {
-		expect(parseNumber("1.234.567", { decimalSeparator: "," })).toBe(1234567);
-		expect(parseNumber("12.345,60", { decimalSeparator: "," })).toBeCloseTo(12345.6);
-		expect(parseNumber("1,234,567.89", { decimalSeparator: "." })).toBeCloseTo(1234567.89);
+		expect(parseNumber("1.234.567", { locale: "de-DE" })).toBe(1234567);
+		expect(parseNumber("12.345,60", { locale: "de-DE" })).toBeCloseTo(12345.6);
+		expect(parseNumber("1,234,567.89", { locale: "en-US" })).toBeCloseTo(1234567.89);
 	});
 
-	it("round-trips its own formatted output", () => {
-		for (const locale of ["cs-CZ", "en-US", "de-DE"]) {
-			const text = formatNumber(1234.56, 2, locale);
-			expect(parseNumber(text)).toBeCloseTo(1234.56);
+	it("round-trips the grouped text the display writes", () => {
+		// Old notes and the status bar still use the grouped form, so it has to read back too.
+		for (const locale of ["cs-CZ", "en-US", "de-DE", "ja-JP", "en-IN"]) {
+			expect(parseNumber(formatNumber(1234.56, 2, locale), { locale })).toBeCloseTo(1234.56);
 		}
+		expect(parseNumber(formatNumber(2500, 0, "en-US"), { locale: "en-US" })).toBe(2500);
+	});
+
+	it("round-trips the text it stores at every precision", () => {
+		const locales = ["cs-CZ", "en-US", "de-DE", "ja-JP", "fr-FR", "pl-PL", "en-IN"] as const;
+		for (const locale of locales) {
+			const opts = numberOptions({ numberLocale: locale });
+			for (const decimals of [0, 1, 2]) {
+				for (const value of [-2500, 0, 7, 1234, 1234.56, 2500, 1234567]) {
+					const text = formatStoredNumber(value, decimals, locale);
+					const expected = Number(value.toFixed(decimals));
+					expect(parseNumber(text, opts), `${locale} ${decimals}d ${text}`).toBe(expected);
+				}
+			}
+		}
+	});
+});
+
+describe("numberOptions", () => {
+	it("hands the parser the locale the writer formats with", () => {
+		expect(numberOptions({ numberLocale: "ja-JP" })).toEqual({ locale: "ja-JP" });
+		// An empty tag is the host locale on both sides, not "no hint".
+		expect(numberOptions({ numberLocale: "" })).toEqual({ locale: "" });
 	});
 });
 
@@ -108,8 +158,28 @@ describe("formatNumber", () => {
 		expect(formatNumber(1.5, 3, "en-US")).toBe("1.500");
 	});
 
+	it("groups thousands, for display only", () => {
+		expect(formatNumber(2500, 0, "en-US")).toBe("2,500");
+		expect(formatNumber(2500, 0, "de-DE")).toBe("2.500");
+	});
+
 	it("falls back gracefully on a bad locale", () => {
 		expect(formatNumber(1.5, 1, "not a locale")).toBe("1.5");
+	});
+});
+
+describe("formatStoredNumber", () => {
+	it("writes no thousands separators, whatever the locale", () => {
+		expect(formatStoredNumber(2500, 0, "ja-JP")).toBe("2500");
+		expect(formatStoredNumber(1234567, 0, "en-US")).toBe("1234567");
+		expect(formatStoredNumber(-2500, 0, "fr-FR")).toBe("-2500");
+		expect(formatStoredNumber(1234.56, 2, "cs-CZ")).toBe("1234,56");
+		expect(formatStoredNumber(1234.56, 2, "de-DE")).toBe("1234,56");
+	});
+
+	it("keeps the decimal mark of the locale", () => {
+		expect(formatStoredNumber(1.5, 1, "en-US")).toBe("1.5");
+		expect(formatStoredNumber(1.5, 1, "cs-CZ")).toBe("1,5");
 	});
 });
 

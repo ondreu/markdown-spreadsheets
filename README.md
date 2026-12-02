@@ -227,7 +227,7 @@ Obsidian's settings.
 | Recalculate when a note changes | On | Off if your vault is Synced and you would rather the numbers change only while the grid is open. |
 | Status bar figures | Sum, average, count | Add minimum, maximum or filled cells. |
 | CSV delimiter, byte order mark | `;`, on | What Excel expects where the comma is the decimal mark. |
-| Number locale, decimal separator | System | How `1 234,56` is read and results are written. |
+| Number locale | System | The decimal mark results are written and read with. Results carry no thousands separators (`2500`, not `2,500`), so a note reads the same anywhere; grouped text from older notes or **Format numbers** is still read through the locale. |
 | Show the button in reading view | Off | The Live Preview button is always there; this adds it to reading view. It never appears in a PDF. |
 
 ## What it deliberately does not do

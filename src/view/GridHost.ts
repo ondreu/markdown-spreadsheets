@@ -2,7 +2,7 @@ import { Component, MarkdownRenderer, Menu, moment, type App } from "obsidian";
 import { cellLabel, colName, rangeLabel } from "../model/address";
 import { cloneModel, getRaw, recomputeUsedRange, setRaw, type Align, type GridModel } from "../model/GridModel";
 import { fnv1a } from "../model/hash";
-import { formatNumber, type NumberParseOptions } from "../model/numbers";
+import { formatStoredNumber, numberOptions, type NumberParseOptions } from "../model/numbers";
 import { conditionalEnabled, type MarkdownSpreadsheetsSettings } from "../settings";
 import type { TableLayout } from "../store/Sidecar";
 import { areasBlock, fromMarkdownTable, fromTsv, looksLikeGrid, shiftFormulas, toTsv, visibleRows } from "../feature/clipboard";
@@ -379,7 +379,7 @@ export class GridHost {
 	}
 
 	numberOpts(): NumberParseOptions {
-		return { decimalSeparator: this.ctx.settings.decimalSeparator };
+		return numberOptions(this.ctx.settings);
 	}
 
 	/* ------------------------------------------------------------------ zoom */
@@ -456,8 +456,8 @@ export class GridHost {
 
 	private formatValue = (value: number): string =>
 		Number.isInteger(value)
-			? formatNumber(value, 0, this.ctx.settings.numberLocale)
-			: formatNumber(value, this.layout.decimals, this.ctx.settings.numberLocale);
+			? formatStoredNumber(value, 0, this.ctx.settings.numberLocale)
+			: formatStoredNumber(value, this.layout.decimals, this.ctx.settings.numberLocale);
 
 	private hasFormulas(): boolean {
 		for (const cell of this.model.cells.values()) if (isFormulaCell(cell.raw)) return true;

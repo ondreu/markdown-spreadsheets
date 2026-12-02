@@ -1,6 +1,5 @@
 import { TFile, type Vault } from "obsidian";
-import type { NumberParseOptions } from "../model/numbers";
-import { formatNumber } from "../model/numbers";
+import { formatStoredNumber, numberOptions } from "../model/numbers";
 import { applyConditionalFormats } from "../feature/conditional";
 import { parseTable } from "../model/parse";
 import { serializeTable } from "../model/serialize";
@@ -95,7 +94,7 @@ export class FormulaWatcher {
 		// `%%=…%%` is a formula, `%%cf…%%` a conditional rule; a note with neither is not ours.
 		if (!text.includes("%%=") && !text.includes("%%cf")) return 0;
 		const settings = this.settings();
-		const numberOpts: NumberParseOptions = { decimalSeparator: settings.decimalSeparator };
+		const numberOpts = numberOptions(settings);
 		try {
 			return await new Writer(this.vault).reformatAll(file, (tableText) => {
 				const model = parseTable(tableText);
@@ -106,8 +105,8 @@ export class FormulaWatcher {
 					// rest at the setting's precision, in the locale the vault is read in.
 					format: (value) =>
 						Number.isInteger(value)
-							? formatNumber(value, 0, settings.numberLocale)
-							: formatNumber(value, settings.defaultDecimals, settings.numberLocale),
+							? formatStoredNumber(value, 0, settings.numberLocale)
+							: formatStoredNumber(value, settings.defaultDecimals, settings.numberLocale),
 				});
 				if (result.changed.length === 0 && formatted.length === 0) return tableText;
 				return serializeTable(model, { compact: settings.tableStyle === "compact" });

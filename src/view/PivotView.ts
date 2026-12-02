@@ -1,7 +1,7 @@
 import { ItemView, Notice, type WorkspaceLeaf } from "obsidian";
 import { createModel, recomputeUsedRange, setRaw, type GridModel } from "../model/GridModel";
 import { parseTable } from "../model/parse";
-import { formatNumber } from "../model/numbers";
+import { formatStoredNumber, numberOptions } from "../model/numbers";
 import {
 	consolidate,
 	pivot,
@@ -274,7 +274,7 @@ export class PivotView extends ItemView {
 		const cols = Math.max(source.usedRange.cols, 1);
 		const group = Math.min(this.state.groupCol, cols - 1);
 		const value = Math.min(this.state.valueCol === group ? (group === 0 ? 1 : 0) : this.state.valueCol, cols - 1);
-		const result = pivot(source, { ...this.state, groupCol: group, valueCol: value }, this.plugin.sidecar.settings.decimalSeparator ? { decimalSeparator: this.plugin.sidecar.settings.decimalSeparator } : undefined);
+		const result = pivot(source, { ...this.state, groupCol: group, valueCol: value }, numberOptions(this.plugin.sidecar.settings));
 		this.lastGroups = result.groups.length;
 		const model = createModel();
 		setRaw(model, 0, 0, result.headers.label);
@@ -296,8 +296,8 @@ export class PivotView extends ItemView {
 	private format(value: number): string {
 		const settings = this.plugin.sidecar.settings;
 		return Number.isInteger(value)
-			? formatNumber(value, 0, settings.numberLocale)
-			: formatNumber(value, settings.defaultDecimals, settings.numberLocale);
+			? formatStoredNumber(value, 0, settings.numberLocale)
+			: formatStoredNumber(value, settings.defaultDecimals, settings.numberLocale);
 	}
 
 	private refresh(): void {

@@ -907,3 +907,37 @@ three rows I picked, not the two in between*. Nothing here changes the note.
 no paste back into the same multi-range shape: the clipboard still carries one block, and a paste
 fills a contiguous rectangle. Overlapping ranges count their shared cells twice, exactly as they
 appear twice in the block.
+
+## 47. The parser reads numbers in the locale the writer formats with
+
+The writer has always formatted results with `numberLocale` (`GridHost.formatValue` →
+`formatNumber`), while the parser never saw it. In a comma-grouping locale that made the plugin
+disagree with itself: `2500` was written as `2,500` and read back as 2.5, so
+`1,000 + 2,000 - 500` summed to `-497` with no error shown (issue #22). The locale now reaches
+`parseNumber` through `NumberParseOptions.locale`, and `numberOptions(settings)` is the single
+place that builds the pair — a caller cannot thread one without the other.
+
+With a single separator in the text the locale decides: when the mark is the one it groups with and
+frames exactly a thousands group (1–3 digits before, no leading zero), it is grouping — `1,234` is
+1234 in `en-US`, `1.234` is 1234 in `de-DE`, `2 500` is 2500 in `cs-CZ`. Otherwise the lone mark is
+a decimal, even when it is the other mark than the locale's (`1.5` in `cs-CZ`, `1,5` in `en-US`),
+and with no locale hint it stays a decimal the way it always did. Two marks mean the rightmost is
+the decimal one. `en-IN` pairs are accepted for commas (`12,34,567`), because that locale writes
+them. The grouping-shape check from decision 10 still runs afterwards, so no branch can turn
+`07.07.2026` into a number.
+
+## 48. A stored number carries no thousands separators
+
+Half of issue #22 was the writer: every integer result was formatted with grouping, which made the
+stored text depend on the locale and gave the parser a form it had to guess back.
+`formatStoredNumber` — the formatter every cell write goes through — turns grouping off, and
+`formatNumber` keeps it for display only (status bar, dialogs). `2500` and `1234,56` read the same
+wherever the note is opened, so the setting that remains, `Number locale`, is only about the
+decimal mark.
+
+The `Decimal separator` setting went with it. Once results are ungrouped its only job was to
+disagree with the locale about a single mark, and that disagreement was the bug. A human who wants
+a readable grouped table still has **Format numbers → Group thousands**, which is explicit and
+writes the separators into the text; the parser reads them back through the locale. The cost is
+readability for large numbers in the raw note — the deliberate trade for data that does not depend
+on the machine.

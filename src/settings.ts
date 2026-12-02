@@ -41,9 +41,8 @@ export interface MarkdownSpreadsheetsSettings {
 	/** The ribbon panel starts collapsed; the tab strip stays visible either way. */
 	ribbonCollapsed: boolean;
 	defaultDecimals: number;
-	/** Empty follows the host locale. */
+	/** Empty follows the host locale; it decides the decimal mark numbers are written and read with. */
 	numberLocale: string;
-	decimalSeparator: "auto" | "," | ".";
 	csvDelimiter: CsvDelimiter;
 	/** Excel on Windows needs the BOM or it mangles diacritics (§14). */
 	csvBom: boolean;
@@ -100,7 +99,6 @@ export const DEFAULT_SETTINGS: MarkdownSpreadsheetsSettings = {
 	ribbonCollapsed: false,
 	defaultDecimals: 2,
 	numberLocale: "",
-	decimalSeparator: "auto",
 	csvDelimiter: ";",
 	csvBom: true,
 	exportFolder: "",

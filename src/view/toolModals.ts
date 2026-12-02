@@ -170,7 +170,7 @@ export class NumberFormatModal extends FormModal {
 		private readonly opts: { decimals: number; locale: string; onSubmit(options: NumberFormatOptions): void },
 	) {
 		super(app);
-		this.options = { style: "number", decimals: opts.decimals, grouping: true, currency: "CZK", ...(opts.locale ? { locale: opts.locale } : {}) };
+		this.options = { style: "number", decimals: opts.decimals, grouping: false, currency: "CZK", ...(opts.locale ? { locale: opts.locale } : {}) };
 	}
 
 	protected build(el: HTMLElement): void {
@@ -193,7 +193,10 @@ export class NumberFormatModal extends FormModal {
 				
 				.onChange((v) => (this.options.decimals = v)),
 		);
-		new Setting(el).setName("Group thousands").addToggle((t) => t.setValue(true).onChange((v) => (this.options.grouping = v)));
+		new Setting(el)
+			.setName("Group thousands")
+			.setDesc("Adds thousands separators to the cells; they stay part of the text.")
+			.addToggle((t) => t.setValue(this.options.grouping).onChange((v) => (this.options.grouping = v)));
 		new Setting(el)
 			.setName("Currency")
 			.setDesc("The three-letter currency code.")

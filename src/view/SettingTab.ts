@@ -1,6 +1,6 @@
 import { PluginSettingTab, Setting, type App } from "obsidian";
 import type MarkdownSpreadsheetsPlugin from "../main";
-import type { AnchorStrategy, CsvDelimiter, MarkdownSpreadsheetsSettings, StatusStat } from "../settings";
+import type { AnchorStrategy, CsvDelimiter, StatusStat } from "../settings";
 
 export class MarkdownSpreadsheetsSettingTab extends PluginSettingTab {
 	constructor(
@@ -414,26 +414,9 @@ export class MarkdownSpreadsheetsSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Decimal separator")
-			.setDesc(
-				"How to read a number with a single separator. Automatic treats one separator as decimal and a repeated one as grouping.",
-			)
-			.addDropdown((d) =>
-				d
-					.addOption("auto", "Automatic")
-					.addOption(",", "Comma")
-					.addOption(".", "Period")
-					.setValue(settings.decimalSeparator)
-					.onChange((value) => {
-						settings.decimalSeparator = value as MarkdownSpreadsheetsSettings["decimalSeparator"];
-						commit();
-					}),
-			);
-
-		new Setting(containerEl)
 			.setName("Number locale")
 			.setDesc(
-				"A language tag decides how grouped numbers are written and read back. Leave empty to follow the system locale.",
+				"A language tag decides the decimal mark numbers are written and read back with. Results carry no thousands separators; leave empty to follow the system locale.",
 			)
 			.addText((t) =>
 				t
