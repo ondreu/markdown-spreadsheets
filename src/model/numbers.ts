@@ -302,6 +302,42 @@ export function formatNumber(value: number, decimals: number, locale?: string): 
 	return render(value, decimals, locale, true);
 }
 
+/**
+ * Rewrites a bare number with the locale's thousands separators, for display only: `2500` becomes
+ * `2,500`, and `1234,56` becomes `1 234,56` in `cs-CZ`. The decimal mark and the fraction digits
+ * stay exactly as typed.
+ *
+ * Returns null when the text is not a plain, ungrouped number — a percentage, a currency, a date,
+ * or a value that is already grouped (`1,234`) would change meaning or be grouped twice. A decimal
+ * mark that is not the locale's is refused too: `1.234` is a grouping in `de-DE` and a decimal
+ * elsewhere, and the display must not decide which.
+ */
+export function groupThousandsText(text: string, locale?: string): string | null {
+	const m = /^([+-]?)(0|[1-9]\d*)(?:([.,])(\d+))?$/.exec(text.trim());
+	if (m === null) return null;
+	const sign = m[1];
+	const integer = m[2];
+	const mark = m[3];
+	const fraction = m[4];
+	if (mark !== undefined) {
+		const separators = localeSeparators(locale ?? "");
+		if (separators === null || separators.decimal !== mark) return null;
+		// `1,234` and `1.234` are grouped values; re-reading them here would guess their locale.
+		if (groupsThousands(text.trim(), mark)) return null;
+	}
+	const value = Number(integer);
+	if (!Number.isSafeInteger(value)) return null;
+	try {
+		const grouped = new Intl.NumberFormat(locale && locale.length > 0 ? locale : undefined, {
+			useGrouping: true,
+			maximumFractionDigits: 0,
+		}).format(value);
+		return `${sign}${grouped}${mark ?? ""}${fraction ?? ""}`;
+	} catch {
+		return null;
+	}
+}
+
 /** Compact form for the status bar, where trailing zeros are noise. */
 export function formatCompact(value: number, locale?: string): string {
 	try {

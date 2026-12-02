@@ -320,6 +320,14 @@ export default class MarkdownSpreadsheetsPlugin extends Plugin {
 		}
 	}
 
+	/** Display-only settings (thousands grouping, number locale) changed: repaint, do not re-read. */
+	refreshOpenGridDisplays(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_GRID)) {
+			const view = leaf.view;
+			if (view instanceof GridView) view.refreshDisplay();
+		}
+	}
+
 	setStatusBarText(text: string): void {
 		this.statusBarEl?.setText(text);
 	}

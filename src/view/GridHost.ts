@@ -3,6 +3,7 @@ import { cellLabel, colName, rangeLabel } from "../model/address";
 import { cloneModel, getRaw, recomputeUsedRange, setRaw, type Align, type GridModel } from "../model/GridModel";
 import { fnv1a } from "../model/hash";
 import { formatStoredNumber, numberOptions, type NumberParseOptions } from "../model/numbers";
+import { groupForDisplay } from "../feature/displayNumber";
 import { conditionalEnabled, type MarkdownSpreadsheetsSettings } from "../settings";
 import type { TableLayout } from "../store/Sidecar";
 import { areasBlock, fromMarkdownTable, fromTsv, looksLikeGrid, shiftFormulas, toTsv, visibleRows } from "../feature/clipboard";
@@ -641,10 +642,11 @@ export class GridHost {
 		this.applyAlign(el, c);
 		el.toggleClass("is-formula", raw !== "" && isFormulaCell(raw));
 		if (raw === "") return;
+		const shown = this.displayText(raw);
 		if (this.renderMode === "rendered") {
 			// Content seen before is cloned straight away. Painting the raw text first and waiting
 			// for the observer made every visible cell flash its Markdown source on every edit.
-			const cached = this.renderCache.get(fnv1a(raw));
+			const cached = this.renderCache.get(fnv1a(shown));
 			if (cached) {
 				el.addClass("is-rendered");
 				el.append(cached.cloneNode(true));
@@ -652,11 +654,19 @@ export class GridHost {
 			}
 			// New content arrives when the cell scrolls into view; until then the raw text is
 			// shown so the grid never looks empty.
-			el.setText(raw);
+			el.setText(shown);
 			el.dataset.pending = "1";
 			return;
 		}
-		el.setText(raw);
+		el.setText(shown);
+	}
+
+	/**
+	 * The text a cell draws. Thousands grouping is a display setting: the model and the note keep
+	 * `2500`, and only what is painted here changes.
+	 */
+	private displayText(raw: string): string {
+		return this.ctx.settings.groupThousandsInGrid ? groupForDisplay(raw, this.ctx.settings.numberLocale) : raw;
 	}
 
 	private repaintCell(r: number, c: number): Promise<void> {
@@ -667,7 +677,9 @@ export class GridHost {
 		return this.renderMode === "rendered" ? this.renderCell(el, r, c) : Promise.resolve();
 	}
 
-	private repaintAll(): void {
+	/** Repaints every visible cell; a display-only setting change clears what was painted before. */
+	repaintAll(): void {
+		this.renderCache.clear();
 		for (let r = 0; r < this.rows; r++) {
 			for (let c = 0; c < this.cols; c++) {
 				const el = this.cellEl(r, c);
@@ -2052,7 +2064,8 @@ export class GridHost {
 		if (this.editing && this.editing.row === row && this.editing.col === col) return;
 		const raw = getRaw(this.model, row, col);
 		if (raw === "") return;
-		const key = fnv1a(raw);
+		const shown = this.displayText(raw);
+		const key = fnv1a(shown);
 		delete el.dataset.pending;
 		const cached = this.renderCache.get(key);
 		if (cached) {
@@ -2064,7 +2077,7 @@ export class GridHost {
 		const holder = this.hostEl.createDiv({ cls: "mds-render-scratch" });
 		// The component is the view, so rendered children are unloaded with the tab and not
 		// with the plugin (`no-plugin-as-component`, §15.2).
-		await MarkdownRenderer.render(this.ctx.app, raw, holder, this.ctx.sourcePath, this.ctx.component);
+		await MarkdownRenderer.render(this.ctx.app, shown, holder, this.ctx.sourcePath, this.ctx.component);
 		const frag = holder.ownerDocument.win.createFragment();
 		// Markdown always produces a block wrapper; unwrap a lone paragraph so the cell is one line.
 		const only = holder.children.length === 1 ? holder.children.item(0) : null;
