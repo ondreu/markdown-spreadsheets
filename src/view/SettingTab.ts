@@ -425,7 +425,19 @@ export class MarkdownSpreadsheetsSettingTab extends PluginSettingTab {
 					.onChange((value) => {
 						settings.numberLocale = value.trim();
 						commit();
+						this.plugin.refreshOpenGridDisplays();
 					}),
+			);
+
+		new Setting(containerEl)
+			.setName("Group thousands in the grid")
+			.setDesc("Display only: the grid shows `2,500` while the note keeps `2500`.")
+			.addToggle((t) =>
+				t.setValue(settings.groupThousandsInGrid).onChange((value) => {
+					settings.groupThousandsInGrid = value;
+					commit();
+					this.plugin.refreshOpenGridDisplays();
+				}),
 			);
 
 		new Setting(containerEl).setName("Export").setHeading();

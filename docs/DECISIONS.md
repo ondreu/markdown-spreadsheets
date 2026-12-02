@@ -941,3 +941,17 @@ a readable grouped table still has **Format numbers → Group thousands**, which
 writes the separators into the text; the parser reads them back through the locale. The cost is
 readability for large numbers in the raw note — the deliberate trade for data that does not depend
 on the machine.
+
+## 49. Thousands grouping in the grid is a display setting
+
+Decision 48 keeps the note free of grouping, which costs readability for large numbers in the raw
+table. The grid can put it back without touching the model: `groupForDisplay` rewrites a cell's
+visible number before it is painted or rendered, and **Group thousands in the grid** is off by
+default, so the grid never shows a value the note does not contain unless somebody asks for it.
+Editing, copying, formulas and conditional formatting still read the raw cell; only the painted
+text is grouped, and the render cache is keyed by that text so the toggle repaints correctly.
+
+Only plain numbers are rewritten. Percentages, currency, dates, code spans, text and values that
+are already grouped (`1,234`) would change meaning or be grouped twice, so they stay as written.
+The display follows the locale's decimal mark; a number typed with the other mark is left alone
+rather than re-read.

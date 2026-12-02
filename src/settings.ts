@@ -43,6 +43,8 @@ export interface MarkdownSpreadsheetsSettings {
 	defaultDecimals: number;
 	/** Empty follows the host locale; it decides the decimal mark numbers are written and read with. */
 	numberLocale: string;
+	/** Display only: group thousands in the grid; the note keeps `2500`. */
+	groupThousandsInGrid: boolean;
 	csvDelimiter: CsvDelimiter;
 	/** Excel on Windows needs the BOM or it mangles diacritics (§14). */
 	csvBom: boolean;
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: MarkdownSpreadsheetsSettings = {
 	ribbonCollapsed: false,
 	defaultDecimals: 2,
 	numberLocale: "",
+	groupThousandsInGrid: false,
 	csvDelimiter: ";",
 	csvBom: true,
 	exportFolder: "",

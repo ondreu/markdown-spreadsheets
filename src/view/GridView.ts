@@ -1192,6 +1192,11 @@ export class GridView extends ItemView {
 		this.refreshTouchBar();
 	}
 
+	/** Repaints the cells after a display-only setting changed (thousands grouping, locale). */
+	refreshDisplay(): void {
+		this.host?.repaintAll();
+	}
+
 	/**
 	 * The host toolbar was turned on or off in settings: put this view's own toolbar back, or
 	 * take it away, without reopening the tab.
