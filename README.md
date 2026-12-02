@@ -228,6 +228,7 @@ Obsidian's settings.
 | Status bar figures | Sum, average, count | Add minimum, maximum or filled cells. |
 | CSV delimiter, byte order mark | `;`, on | What Excel expects where the comma is the decimal mark. |
 | Number locale | System | The decimal mark results are written and read with. Results carry no thousands separators (`2500`, not `2,500`), so a note reads the same anywhere; grouped text from older notes or **Format numbers** is still read through the locale. |
+| Group thousands in the grid | Off | Display only — the grid draws `2,500` while the note keeps `2500`. |
 | Show the button in reading view | Off | The Live Preview button is always there; this adds it to reading view. It never appears in a PDF. |
 
 ## What it deliberately does not do
