@@ -23,6 +23,7 @@ import {
 	withLayersOf,
 } from "../src/feature/formula";
 import { serialFromIsoDate } from "../src/model/numbers";
+import { formatStoredResult } from "../src/feature/resultFormat";
 import { addInlineFormat, removeInlineFormat } from "../src/feature/ops";
 
 function grid(rows: string[][]): GridModel {
@@ -160,6 +161,19 @@ describe("expression language", () => {
 		setRaw(m, 4, 0, buildFormulaCell("", "A2+A3-A4"));
 		recalculate(m, { format: String, numberOpts: { locale: "ja-JP" } });
 		expect(stripFormula(getRaw(m, 4, 0))).toBe("2500");
+	});
+
+	it("rewrites an existing display when the stored-format opt-in asks for it", () => {
+		const m = grid([["A"], ["2500"], ["2500 %%=A2*1%%"], ["%%=A3+1%%"]]);
+		const format = (v: number) => formatStoredResult(v, { decimals: 2, locale: "ja-JP", formatted: true });
+		// The guard keeps a display that already reads as the value; forceFormat is what lets the
+		// opt-in replace it with the configured format.
+		recalculate(m, { numberOpts: { locale: "ja-JP" }, format });
+		expect(getRaw(m, 2, 0)).toBe("2500 %%=A2*1%%");
+		recalculate(m, { numberOpts: { locale: "ja-JP" }, format, forceFormat: true });
+		expect(getRaw(m, 2, 0)).toBe("2,500.00 %%=A2*1%%");
+		// The dependent formula reads the grouped text back through the locale.
+		expect(getRaw(m, 3, 0)).toBe("2,501.00 %%=A3+1%%");
 	});
 
 	it("aggregates skip text and empties", () => {

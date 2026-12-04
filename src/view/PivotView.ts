@@ -1,7 +1,7 @@
 import { ItemView, Notice, type WorkspaceLeaf } from "obsidian";
 import { createModel, recomputeUsedRange, setRaw, type GridModel } from "../model/GridModel";
 import { parseTable } from "../model/parse";
-import { formatStoredNumber, numberOptions } from "../model/numbers";
+import { numberOptions } from "../model/numbers";
 import {
 	consolidate,
 	pivot,
@@ -15,6 +15,7 @@ import { scanTables } from "../file/scanTables";
 import type MarkdownSpreadsheetsPlugin from "../main";
 import { GridHost } from "./GridHost";
 import { defaultLayout } from "../store/Sidecar";
+import { formatStoredResult } from "../feature/resultFormat";
 import { iconName } from "./icons";
 
 export const VIEW_TYPE_PIVOT = "markdown-pivot-view";
@@ -295,9 +296,12 @@ export class PivotView extends ItemView {
 
 	private format(value: number): string {
 		const settings = this.plugin.sidecar.settings;
-		return Number.isInteger(value)
-			? formatStoredNumber(value, 0, settings.numberLocale)
-			: formatStoredNumber(value, settings.defaultDecimals, settings.numberLocale);
+		// The pivot writes plain values; the stored-format opt-in belongs to formula results.
+		return formatStoredResult(value, {
+			decimals: settings.defaultDecimals,
+			locale: settings.numberLocale,
+			formatted: false,
+		});
 	}
 
 	private refresh(): void {
@@ -313,7 +317,7 @@ export class PivotView extends ItemView {
 		const tables = this.selected.filter(Boolean).length;
 		this.captionEl?.setText(`${this.lastGroups} ${this.lastGroups === 1 ? "group" : "groups"} from ${tables} ${tables === 1 ? "table" : "tables"}`);
 		if (this.host !== null) {
-			this.host.replaceData(model, defaultLayout(this.plugin.sidecar.settings));
+			this.host.replaceData(model, defaultLayout());
 			return;
 		}
 		this.hostEl.empty();
@@ -334,7 +338,7 @@ export class PivotView extends ItemView {
 				},
 			},
 			model,
-			defaultLayout(this.plugin.sidecar.settings),
+			defaultLayout(),
 		);
 		this.host.mount(this.hostEl);
 	}

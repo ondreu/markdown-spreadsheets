@@ -41,6 +41,8 @@ export interface MarkdownSpreadsheetsSettings {
 	/** The ribbon panel starts collapsed; the tab strip stays visible either way. */
 	ribbonCollapsed: boolean;
 	defaultDecimals: number;
+	/** Opt-in: write a formula result in the configured number format (decision 51). */
+	storeFormattedResults: boolean;
 	/** Empty follows the host locale; it decides the decimal mark numbers are written and read with. */
 	numberLocale: string;
 	/** Display only: group thousands in the grid; the note keeps `2500`. */
@@ -100,6 +102,7 @@ export const DEFAULT_SETTINGS: MarkdownSpreadsheetsSettings = {
 	showTableButtonInReading: false,
 	ribbonCollapsed: false,
 	defaultDecimals: 2,
+	storeFormattedResults: false,
 	numberLocale: "",
 	groupThousandsInGrid: false,
 	csvDelimiter: ";",
@@ -130,6 +133,17 @@ export const DEFAULT_SETTINGS: MarkdownSpreadsheetsSettings = {
 /** Formulas are on unless the switch says plain Markdown only. */
 export function formulasEnabled(settings: MarkdownSpreadsheetsSettings): boolean {
 	return settings.features !== "markdown";
+}
+
+/**
+ * The stored-format opt-in only applies with an explicit locale.
+ *
+ * Without one the text would follow the machine that wrote it, which is exactly the dependency
+ * decision 48 keeps out of the note. The setting stays on, so filling the locale in later starts
+ * writing the format without another visit to the toggle.
+ */
+export function storesFormattedResults(settings: MarkdownSpreadsheetsSettings): boolean {
+	return settings.storeFormattedResults && settings.numberLocale.trim() !== "";
 }
 
 /** Conditional formatting, the newest layer, needs `all`. */

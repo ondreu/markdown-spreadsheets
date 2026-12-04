@@ -147,6 +147,10 @@ export class Setting {
 	private readonly descEl = document.createElement("div");
 	private readonly control = document.createElement("div");
 
+	get settingEl(): HTMLElement {
+		return this.row;
+	}
+
 	constructor(el: HTMLElement) {
 		this.row.className = "setting-item";
 		this.info.className = "setting-item-info";
@@ -263,9 +267,31 @@ export class Setting {
 	addSlider(cb: (c: Control) => unknown): this {
 		const el = document.createElement("input");
 		el.type = "range";
-		const api: Control = { sliderEl: el, setValue: () => api, onChange: () => api };
+		const readout = document.createElement("span");
+		readout.className = "setting-item-slider-value";
+		const api: Control = {
+			sliderEl: el,
+			setLimits: (min: number, max: number, step: number) => {
+				el.min = String(min);
+				el.max = String(max);
+				el.step = String(step);
+				return api;
+			},
+			setValue: (value: number) => {
+				el.value = String(value);
+				readout.textContent = String(value);
+				return api;
+			},
+			onChange: (fn: (value: number) => void) => {
+				el.addEventListener("input", () => {
+					readout.textContent = el.value;
+					fn(Number(el.value));
+				});
+				return api;
+			},
+		};
 		cb(api);
-		this.control.append(el);
+		this.control.append(el, readout);
 		return this;
 	}
 }

@@ -1453,6 +1453,12 @@ export interface RecalcOptions {
 	format: (value: number) => string;
 	/** The note's other tables, by position, so `Table2!B3` can be read. */
 	tables?: ReadonlyArray<CellSource | null>;
+	/**
+	 * Rewrite a display that already reads as the computed number. Off by default: the skip keeps
+	 * two machines with different locales from rewriting the note back and forth. The stored-format
+	 * opt-in turns it on so a newly chosen format reaches cells the note already holds (decision 51).
+	 */
+	forceFormat?: boolean;
 }
 
 export interface FormulaIssue {
@@ -1564,8 +1570,12 @@ export function recalculate(model: GridModel, opts: RecalcOptions): RecalcResult
 				// A display that already reads as this number stays as written. Formatting is locale
 				// dependent, and rewriting "1 200" as "1,200" on another machine would make every open
 				// on that machine an edit — two devices would rewrite the note back and forth forever.
-				const shown = parseNumber(entry.cell.display, opts.numberOpts);
-				if (shown !== null && Math.abs(shown - n) <= 1e-9 * Math.max(1, Math.abs(shown))) continue;
+				// The stored-format opt-in asks for that rewrite, so it turns the guard off once the
+				// human has chosen the locale-dependent form (decision 51).
+				if (!opts.forceFormat) {
+					const shown = parseNumber(entry.cell.display, opts.numberOpts);
+					if (shown !== null && Math.abs(shown - n) <= 1e-9 * Math.max(1, Math.abs(shown))) continue;
+				}
 				text = opts.format(n);
 			}
 		} else if (value.t === "text") {

@@ -2,6 +2,7 @@ import { FuzzySuggestModal, Modal, Notice, Setting, type App, type FuzzyMatch, t
 import { colName } from "../model/address";
 import { formatCompact } from "../model/numbers";
 import type { ColumnStats, NumberFormatOptions, NumberStyle } from "../feature/transform";
+import type { NumberFormatDefaults } from "../store/Sidecar";
 import { FORMULA_FUNCTIONS, formulaProblem, type FormulaFunctionDoc } from "../feature/formula";
 import { argumentSlots, formulaFromArgs, slotAt, type FormulaArgLayout } from "../feature/formulaInsert";
 import { countFormulas, formulaTotal, type FormulaContext, type FormulaCounts, type FormulaSheet } from "../feature/importFormula";
@@ -164,13 +165,20 @@ export class NumberFormatModal extends FormModal {
 	protected title = "Format numbers";
 	protected cta = "Rewrite the cells";
 	private readonly options: NumberFormatOptions;
+	private currencySetting: Setting | null = null;
 
 	constructor(
 		app: App,
-		private readonly opts: { decimals: number; locale: string; onSubmit(options: NumberFormatOptions): void },
+		private readonly opts: {
+			defaults: NumberFormatDefaults;
+			locale: string;
+			onSubmit(options: NumberFormatOptions): void;
+		},
 	) {
 		super(app);
-		this.options = { style: "number", decimals: opts.decimals, grouping: false, currency: "CZK", ...(opts.locale ? { locale: opts.locale } : {}) };
+		// Last used first, then the plugin's number settings: the panel starts from the environment
+		// rather than unrelated constants (decision 50).
+		this.options = { ...opts.defaults, ...(opts.locale ? { locale: opts.locale } : {}) };
 	}
 
 	protected build(el: HTMLElement): void {
@@ -184,11 +192,14 @@ export class NumberFormatModal extends FormModal {
 				.addOption("percent", "Percent")
 				.addOption("currency", "Currency")
 				.setValue(this.options.style)
-				.onChange((v) => (this.options.style = v as NumberStyle)),
+				.onChange((v) => {
+					this.options.style = v as NumberStyle;
+					this.syncCurrencyRow();
+				}),
 		);
 		new Setting(el).setName("Decimal places").addSlider((s) =>
 			s
-				.setLimits(0, 6, 1)
+				.setLimits(0, 8, 1)
 				.setValue(this.options.decimals)
 				
 				.onChange((v) => (this.options.decimals = v)),
@@ -197,10 +208,17 @@ export class NumberFormatModal extends FormModal {
 			.setName("Group thousands")
 			.setDesc("Adds thousands separators to the cells; they stay part of the text.")
 			.addToggle((t) => t.setValue(this.options.grouping).onChange((v) => (this.options.grouping = v)));
-		new Setting(el)
+		this.currencySetting = new Setting(el)
 			.setName("Currency")
 			.setDesc("The three-letter currency code.")
 			.addText((t) => t.setValue(this.options.currency ?? "").onChange((v) => (this.options.currency = v.trim().toUpperCase())));
+		this.syncCurrencyRow();
+	}
+
+	/** The currency has no effect outside the currency style, so it is not shown there. */
+	private syncCurrencyRow(): void {
+		const row = this.currencySetting?.settingEl;
+		if (row) row.style.display = this.options.style === "currency" ? "" : "none";
 	}
 
 	protected submit(): void {

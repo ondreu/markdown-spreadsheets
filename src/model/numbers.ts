@@ -297,6 +297,16 @@ export function formatStoredNumber(value: number, decimals: number, locale?: str
 	return render(value, decimals, locale, false);
 }
 
+/**
+ * The stored form the opt-in writes: grouped, with fixed decimal places.
+ *
+ * Only `formatStoredResult` should call this. The note then depends on the locale: `2,500` is 2.5
+ * under `de-DE`. That is the trade the option asks for (decision 51).
+ */
+export function formatStoredNumberFormatted(value: number, decimals: number, locale?: string): string {
+	return render(value, decimals, locale, true);
+}
+
 /** Formats a number for display only (status bar, dialogs), grouped for readability. */
 export function formatNumber(value: number, decimals: number, locale?: string): string {
 	return render(value, decimals, locale, true);

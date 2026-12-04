@@ -26,7 +26,7 @@ import { toHtmlTable, toJson } from "../src/feature/exportExtra";
 import type { TableLayout } from "../src/store/Sidecar";
 
 function layout(over: Partial<TableLayout> = {}): TableLayout {
-	return Object.assign({ colWidths: [], rowHeights: {}, wrapCols: [], frozenRows: 1, frozenCols: 0, decimals: 2 }, over);
+	return Object.assign({ colWidths: [], rowHeights: {}, wrapCols: [], frozenRows: 1, frozenCols: 0 }, over);
 }
 
 function grid(model: GridModel): string[][] {

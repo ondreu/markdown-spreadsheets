@@ -955,3 +955,32 @@ Only plain numbers are rewritten. Percentages, currency, dates, code spans, text
 are already grouped (`1,234`) would change meaning or be grouped twice, so they stay as written.
 The display follows the locale's decimal mark; a number typed with the other mark is left alone
 rather than re-read.
+
+## 50. The table carries no number format; the panel remembers its own
+
+`TableLayout.decimals` looked cosmetic but was not: it was seeded from `Decimal places` when a
+table was first opened, persisted, and never updated, while `GridHost` wrote calculated values with
+it. After the setting changed, the grid and the background watcher could write the same formula with
+different precision, and **Format numbers** showed a value unrelated to the settings. The field is
+gone; `defaultDecimals` is the single source for every write.
+
+The panel's own last values are a different kind of state. Style, decimals, grouping and currency
+are remembered in plugin data (`numberFormatDefaults`) because they say how the human last chose to
+format, not what a cell means. Losing them costs a few keystrokes; losing a format stored in the
+note would let the same text mean something else. On first use the panel seeds its decimals from
+`Decimal places`, and currency is shown only for the currency style, where it has an effect.
+
+## 51. Stored results can opt into the configured format, off by default
+
+Decision 48 keeps the note free of thousands separators for a good reason: `2,500` is 2500 in
+`ja-JP` and 2.5 in `de-DE`. A user with one fixed locale may nevertheless want the note — the
+artifact read by other tools — to look like the table, so `Store formula results with the number
+format` writes the configured format into the cell as a whole: grouping and the fixed decimal
+places, including trailing zeros (`2,500.00` at two places, `2,500` at zero).
+
+The option is off by default and applies only to formula results, not to pivot output or a computed
+column. It applies only with an explicit `Number locale`; an empty locale would make the note depend
+on the machine that wrote it, which is the dependency decision 48 exists to avoid. Turning it on
+sets `forceFormat` in `recalculate`, so an existing display that already reads as the same number is
+rewritten once; turning it off leaves already formatted text alone until the value changes, because
+the guard against locale ping-pong is back on.

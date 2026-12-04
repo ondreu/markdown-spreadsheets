@@ -430,6 +430,18 @@ export class MarkdownSpreadsheetsSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("Store formula results with the number format")
+			.setDesc(
+				"Writes thousands separators and the configured decimal places into the cell (`2,500.00`). Requires a Number locale; without one, results stay plain. Off by default, and it takes effect on the next recalculation or when the table is opened.",
+			)
+			.addToggle((t) =>
+				t.setValue(settings.storeFormattedResults).onChange((value) => {
+					settings.storeFormattedResults = value;
+					commit();
+				}),
+			);
+
+		new Setting(containerEl)
 			.setName("Group thousands in the grid")
 			.setDesc("Display only: the grid shows `2,500` while the note keeps `2500`.")
 			.addToggle((t) =>
