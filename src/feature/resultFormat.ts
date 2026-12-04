@@ -1,4 +1,4 @@
-import { formatStoredNumber, formatStoredNumberFormatted } from "../model/numbers";
+import { clampDecimals, formatStoredNumber, formatStoredNumberFormatted } from "../model/numbers";
 
 export interface StoredResultOptions {
 	decimals: number;
@@ -19,10 +19,11 @@ export interface StoredResultOptions {
  * one. It is never on by default, and it only applies with an explicit locale (decision 51).
  */
 export function formatStoredResult(value: number, opts: StoredResultOptions): string {
+	const decimals = clampDecimals(opts.decimals);
 	if (opts.formatted && opts.locale.trim() !== "") {
-		return formatStoredNumberFormatted(value, opts.decimals, opts.locale);
+		return formatStoredNumberFormatted(value, decimals, opts.locale);
 	}
 	return Number.isInteger(value)
 		? formatStoredNumber(value, 0, opts.locale)
-		: formatStoredNumber(value, opts.decimals, opts.locale);
+		: formatStoredNumber(value, decimals, opts.locale);
 }

@@ -188,6 +188,15 @@ describe("expression language", () => {
 		expect(getRaw(m, 3, 0)).toBe("2,500.00 %%=A2*0+2500%%");
 	});
 
+	it("rewrites a plain display that carries a marker comment", () => {
+		const m = grid([["A"], ["2500 %%cf1%% %%=2500%%"]]);
+		const format = (v: number) => formatStoredResult(v, { decimals: 2, locale: "en-US", formatted: true });
+		recalculate(m, { numberOpts: { locale: "en-US" }, format, forceFormat: true });
+		// `%%cf1%%` is not a recognised rule comment, so it stays in the display; the %% pair must
+		// not make isPlainNumberDisplay think the cell is percent-decorated.
+		expect(getRaw(m, 1, 0)).toBe("2,500.00 %%cf1%% %%=2500%%");
+	});
+
 	it("keeps a currency-formatted formula display through a recalculation", () => {
 		const m = grid([["A"], ["2500 %%=2500%%"]]);
 		const changed = formatNumbers(m, { r1: 1, c1: 0, r2: 1, c2: 0 }, { style: "currency", decimals: 2, locale: "ja-JP", currency: "CZK", grouping: true });

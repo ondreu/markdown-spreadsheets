@@ -16,6 +16,11 @@ describe("formatStoredResult", () => {
 		expect(formatStoredResult(-2500, { decimals: 2, locale: "de-DE", formatted: true })).toBe("-2.500,00");
 	});
 
+	it("clamps a hand-edited decimal count to the shared range", () => {
+		expect(formatStoredResult(2500, { decimals: 99, locale: "en-US", formatted: true })).toBe("2,500.00000000");
+		expect(formatStoredResult(2500, { decimals: -1, locale: "en-US", formatted: false })).toBe("2500");
+	});
+
 	it("ignores the opt-in without an explicit locale", () => {
 		// The note must not depend on the machine that happened to write it (decision 48).
 		expect(formatStoredResult(2500, { decimals: 2, locale: "", formatted: true })).toBe("2500");

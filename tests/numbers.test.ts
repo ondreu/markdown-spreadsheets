@@ -156,6 +156,8 @@ describe("stored-format guards", () => {
 		expect(isPlainNumberDisplay("CZK 2,500.00")).toBe(false);
 		expect(isPlainNumberDisplay("2 500,00 Kč")).toBe(false);
 		expect(isPlainNumberDisplay("(1 234,50)")).toBe(false);
+		// A formula display can carry a marker comment; the %% pair is not a percent sign.
+		expect(isPlainNumberDisplay("2500 %%cf1%%")).toBe(true);
 	});
 
 	it("clamps the shared decimal range", () => {
