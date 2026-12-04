@@ -110,3 +110,46 @@ describe("Sidecar backups", () => {
 		expect(sidecar.getBackups("folder/renamed.md::0").map((b) => b.text)).toEqual(["kept"]);
 	});
 });
+
+describe("Sidecar number format defaults", () => {
+	it("remembers the panel's values and drops the old per-table decimals", async () => {
+		const stored = {
+			settings: { defaultDecimals: 0 },
+			numberFormatDefaults: { style: "currency", decimals: 2, grouping: true, currency: "czk" },
+			tables: {
+				[KEY]: { colWidths: [120], rowHeights: {}, wrapCols: [], frozenRows: 1, frozenCols: 0, decimals: 2 },
+			},
+		};
+		let saved: Record<string, unknown> | null = null;
+		const plugin = {
+			loadData: () => Promise.resolve(stored),
+			saveData: (data: Record<string, unknown>) => {
+				saved = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+				return Promise.resolve();
+			},
+		} as unknown as Plugin;
+		const sidecar = new Sidecar(plugin);
+		await sidecar.load();
+		expect(sidecar.numberFormatDefaults).toEqual({ style: "currency", decimals: 2, grouping: true, currency: "CZK" });
+		const layout = sidecar.getLayout(KEY);
+		expect(layout.colWidths).toEqual([120]);
+		expect((layout as unknown as Record<string, unknown>).decimals).toBeUndefined();
+		await sidecar.saveNow();
+		const tables = (saved as unknown as { tables: Record<string, Record<string, unknown>> }).tables;
+		expect(tables[KEY].decimals).toBeUndefined();
+	});
+
+	it("repairs a hand-edited defaults object instead of trusting it", async () => {
+		const stored = {
+			settings: { defaultDecimals: 0 },
+			numberFormatDefaults: { style: "not-a-style", decimals: 99, grouping: "yes", currency: "" },
+		};
+		const plugin = {
+			loadData: () => Promise.resolve(stored),
+			saveData: () => Promise.resolve(),
+		} as unknown as Plugin;
+		const sidecar = new Sidecar(plugin);
+		await sidecar.load();
+		expect(sidecar.numberFormatDefaults).toEqual({ style: "number", decimals: 8, grouping: false, currency: "CZK" });
+	});
+});

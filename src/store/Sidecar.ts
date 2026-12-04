@@ -1,6 +1,7 @@
 import type { Plugin } from "obsidian";
 import type { Anchor } from "../file/AnchorResolver";
 import { DEFAULT_SETTINGS, type MarkdownSpreadsheetsSettings } from "../settings";
+import { clampDecimals } from "../model/numbers";
 
 /**
  * Purely cosmetic per-table state (§8.4).
@@ -16,7 +17,6 @@ export interface TableLayout {
 	wrapCols: number[];
 	frozenRows: number;
 	frozenCols: number;
-	decimals: number;
 	/** Per-table override of the global default row height. */
 	rowHeightDefault?: number;
 	/** Columns hidden in the grid only; they are still written to the note. */
@@ -25,6 +25,19 @@ export interface TableLayout {
 	zoom?: number;
 	/** Where the grid was left, restored on the next open. */
 	view?: { scrollTop: number; scrollLeft: number; row: number; col: number };
+}
+
+/**
+ * Last values of the Format numbers panel.
+ *
+ * UI state, deliberately outside the note: it says how the human last chose to format, never what
+ * a cell means. Losing it costs a few keystrokes, not data (decision 50).
+ */
+export interface NumberFormatDefaults {
+	style: "number" | "percent" | "currency";
+	decimals: number;
+	grouping: boolean;
+	currency: string;
 }
 
 /**
@@ -43,6 +56,8 @@ export interface BackupEntry {
 
 export interface PluginData {
 	settings: MarkdownSpreadsheetsSettings;
+	/** Last values of the Format numbers panel; UI state, never part of a note (decision 50). */
+	numberFormatDefaults?: NumberFormatDefaults;
 	tables: Record<string, TableLayout>;
 	anchors: Record<string, Anchor>;
 	backups: Record<string, BackupEntry[]>;
@@ -55,7 +70,7 @@ export const MAX_BACKUPS = 10;
 /** Writes closer together than this share one backup slot. Two minutes of editing is one version. */
 export const BACKUP_COALESCE_MS = 120_000;
 
-export function defaultLayout(settings: MarkdownSpreadsheetsSettings): TableLayout {
+export function defaultLayout(): TableLayout {
 	return {
 		colWidths: [],
 		rowHeights: {},
@@ -64,7 +79,6 @@ export function defaultLayout(settings: MarkdownSpreadsheetsSettings): TableLayo
 		// Row 0 is the markdown header, so freezing it is the sane default (§9).
 		frozenRows: 1,
 		frozenCols: 0,
-		decimals: settings.defaultDecimals,
 	};
 }
 
@@ -92,6 +106,7 @@ export class Sidecar {
 		const raw = (await this.plugin.loadData()) as Partial<PluginData> | null;
 		const merged = Object.assign({}, EMPTY_DATA, raw ?? {});
 		merged.settings = Object.assign({}, DEFAULT_SETTINGS, raw?.settings ?? {});
+		merged.numberFormatDefaults = readNumberFormatDefaults(raw?.numberFormatDefaults, merged.settings.defaultDecimals);
 		merged.tables = Object.assign({}, {}, raw?.tables ?? {});
 		merged.anchors = Object.assign({}, {}, raw?.anchors ?? {});
 		merged.backups = Object.assign({}, {}, raw?.backups ?? {});
@@ -129,13 +144,26 @@ export class Sidecar {
 
 	getLayout(key: string): TableLayout {
 		const stored = this.data.tables[key];
-		const layout = Object.assign({}, defaultLayout(this.data.settings), stored ?? {});
+		// 0.15 stored a per-table copy of `defaultDecimals` and never updated it. The setting is
+		// the single source now (decision 50); drop it from the data too, not just the copy, so
+		// the next save clears it on disk.
+		if (stored !== undefined) delete (stored as unknown as Record<string, unknown>).decimals;
+		const layout = Object.assign({}, defaultLayout(), stored ?? {});
 		// Stored objects predate later fields, and a corrupt array would break rendering.
 		if (!Array.isArray(layout.colWidths)) layout.colWidths = [];
 		if (!Array.isArray(layout.wrapCols)) layout.wrapCols = [];
 		if (!Array.isArray(layout.hiddenCols)) layout.hiddenCols = [];
 		if (typeof layout.rowHeights !== "object" || layout.rowHeights === null) layout.rowHeights = {};
 		return layout;
+	}
+
+	get numberFormatDefaults(): NumberFormatDefaults | undefined {
+		return this.data.numberFormatDefaults;
+	}
+
+	setNumberFormatDefaults(defaults: NumberFormatDefaults): void {
+		this.data.numberFormatDefaults = defaults;
+		this.queueSave();
 	}
 
 	setLayout(key: string, layout: TableLayout): void {
@@ -242,6 +270,17 @@ export class Sidecar {
 		delete this.data.anchorFailures[path];
 		this.queueSave();
 	}
+}
+
+/** Reads the panel's remembered values, repairing anything a hand-edited data file left behind. */
+function readNumberFormatDefaults(value: unknown, fallbackDecimals: number): NumberFormatDefaults | undefined {
+	if (typeof value !== "object" || value === null) return undefined;
+	const raw = value as Partial<NumberFormatDefaults>;
+	const style = raw.style === "percent" || raw.style === "currency" ? raw.style : "number";
+	const decimals = typeof raw.decimals === "number" && Number.isFinite(raw.decimals) ? clampDecimals(raw.decimals) : clampDecimals(fallbackDecimals);
+	const currency =
+		typeof raw.currency === "string" && raw.currency.trim() !== "" ? raw.currency.trim().toUpperCase() : "CZK";
+	return { style, decimals, grouping: raw.grouping === true, currency };
 }
 
 function structuredCloneData(data: PluginData): PluginData {

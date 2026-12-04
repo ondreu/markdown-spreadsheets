@@ -5,7 +5,7 @@ import { serializeTable } from "../src/model/serialize";
 import type { TableLayout } from "../src/store/Sidecar";
 import { applyMerge, MergeError, planMerge, type MergeOptions } from "../src/feature/merge";
 
-const layout: TableLayout = { colWidths: [], rowHeights: {}, wrapCols: [], frozenRows: 0, frozenCols: 0, decimals: 2 };
+const layout: TableLayout = { colWidths: [], rowHeights: {}, wrapCols: [], frozenRows: 0, frozenCols: 0 };
 
 const base = (): ReturnType<typeof parseTable> =>
 	parseTable(

@@ -67,6 +67,9 @@ const plugin: any = {
 	await (view as any).openTable(file.path);
 	(window as any).view = view;
 	(window as any).host = (view as any).host;
+	(window as any).sidecar = plugin.sidecar;
+	// The panel is private to the view; the harness opens it through the same method the ribbon uses.
+	(window as any).openNumberFormat = () => (view as any).openNumberFormat();
 	(window as any).noteText = () => text;
 	// The screenshots only ever need one note; the sheet-tab check needs a second table.
 	(window as any).setNote = (next: string) => {

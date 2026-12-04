@@ -11,18 +11,19 @@ import {
 } from "obsidian";
 import { colName } from "../model/address";
 import { density, filledCount, getRaw, recomputeUsedRange, setRaw, shrinkToData, type Align, type GridModel } from "../model/GridModel";
-import { formatCompact, formatStoredNumber, numberOptions } from "../model/numbers";
-import { conditionalEnabled, formulasEnabled, resolveTouchLayout, type StatusStat } from "../settings";
+import { clampDecimals, formatCompact, numberOptions } from "../model/numbers";
+import { conditionalEnabled, formulasEnabled, resolveTouchLayout, storesFormattedResults, type StatusStat } from "../settings";
 import { parseTable } from "../model/parse";
 import { serializeTable } from "../model/serialize";
 import { anchorFromRegion, anchorKey, newBlockId, resolveAnchor, type Anchor } from "../file/AnchorResolver";
 import { regionHash, Writer } from "../file/Writer";
 import type { TableRegion } from "../file/scanTables";
-import { defaultLayout, type TableLayout } from "../store/Sidecar";
+import { defaultLayout, type NumberFormatDefaults, type TableLayout } from "../store/Sidecar";
 import { aggregate, applyFunction, formatResult, summaryLine, type CalcFunction } from "../feature/QuickCalc";
 import { csvBytes, plainText, type CsvOptions } from "../feature/exportCsv";
 import { toHtmlTable, toJson } from "../feature/exportExtra";
 import { closeUnbalanced, computeColumn, flattenFormulas, hasDateMark, recalculate, setDateMark, totalsRow } from "../feature/formula";
+import { formatStoredResult } from "../feature/resultFormat";
 import { readTableBook, type TableBook } from "../feature/tableFile";
 import { countFormulas, formulaTotal, sheetToValues } from "../feature/importFormula";
 import type { ImportedSheet } from "../feature/importTable";
@@ -373,7 +374,7 @@ export class GridView extends ItemView {
 		const model = parseTable(region.text);
 		const firstOpen = !this.plugin.sidecar.hasLayout(this.layoutKey);
 		const stored = this.plugin.sidecar.getLayout(this.layoutKey);
-		const layout: TableLayout = Object.assign({}, defaultLayout(this.plugin.sidecar.settings), stored);
+		const layout: TableLayout = Object.assign({}, defaultLayout(), stored);
 		this.plugin.sidecar.setAnchor(this.layoutKey, this.anchor);
 		this.plugin.sidecar.pushBackup(this.layoutKey, region.text, Date.now(), "opened");
 
@@ -944,6 +945,7 @@ export class GridView extends ItemView {
 		const result = recalculateWorkbook(tables, {
 			numberOpts: numberOptions(this.plugin.sidecar.settings),
 			format: (value) => host.formatValueFor(value),
+			forceFormat: storesFormattedResults(this.plugin.sidecar.settings),
 		});
 		return result.perTable[this.siblingIndex] ?? 0;
 	}
@@ -952,6 +954,7 @@ export class GridView extends ItemView {
 		return recalculate(model, {
 			numberOpts: numberOptions(this.plugin.sidecar.settings),
 			format: (value) => this.host?.formatValueFor(value) ?? String(value),
+			forceFormat: storesFormattedResults(this.plugin.sidecar.settings),
 		}).changed.length;
 	}
 
@@ -2107,10 +2110,13 @@ export class GridView extends ItemView {
 
 	private formatValue(value: number): string {
 		const settings = this.plugin.sidecar.settings;
-		const decimals = this.host?.getLayout().decimals ?? settings.defaultDecimals;
-		return Number.isInteger(value)
-			? formatStoredNumber(value, 0, settings.numberLocale)
-			: formatStoredNumber(value, decimals, settings.numberLocale);
+		// A computed column is a plain value, not a formula result: the stored-format opt-in is
+		// about the formula path, so this keeps the form decision 48 chose.
+		return formatStoredResult(value, {
+			decimals: settings.defaultDecimals,
+			locale: settings.numberLocale,
+			formatted: false,
+		});
 	}
 
 	private openTotals(): void {
@@ -2189,13 +2195,27 @@ export class GridView extends ItemView {
 		const host = this.host;
 		if (!host) return;
 		const settings = this.plugin.sidecar.settings;
+		const defaults: NumberFormatDefaults = this.plugin.sidecar.numberFormatDefaults ?? {
+			style: "number",
+			decimals: clampDecimals(settings.defaultDecimals),
+			grouping: false,
+			currency: "CZK",
+		};
 		new NumberFormatModal(this.app, {
-			decimals: host.getLayout().decimals,
+			defaults,
 			locale: settings.numberLocale,
 			onSubmit: (options) => {
 				let n = 0;
 				host.mutate("Format numbers", () => {
 					n = formatNumbers(host.getModel(), host.getSelection().rect, options, host.numberOpts());
+				});
+				// The panel is a one-off rewrite, but its choices are worth keeping: the next open
+				// starts where this one ended, not at unrelated defaults (decision 50).
+				this.plugin.sidecar.setNumberFormatDefaults({
+					style: options.style,
+					decimals: clampDecimals(options.decimals),
+					grouping: options.grouping,
+					currency: options.currency?.trim() ? options.currency.trim().toUpperCase() : "CZK",
 				});
 				new Notice(n === 0 ? "No numbers in the selection to format." : `Formatted ${n} ${n === 1 ? "cell" : "cells"}.`);
 			},
@@ -2523,7 +2543,7 @@ export class GridView extends ItemView {
 		const agg = aggregate(host.getModel(), host.getSelectionAreas(), host.numberOpts());
 		new CalculateModal(this.app, {
 			aggregate: agg,
-			decimals: host.getLayout().decimals,
+			decimals: settings.defaultDecimals,
 			locale: settings.numberLocale,
 			rangeLabel: host.activeLabel(),
 			onPlace: (fn, text) => {
@@ -2554,7 +2574,7 @@ export class GridView extends ItemView {
 			new Notice("This selection has no numeric cells to calculate from.");
 			return;
 		}
-		const text = formatResult(fn, value, host.getLayout().decimals, this.plugin.sidecar.settings.numberLocale);
+		const text = formatResult(fn, value, this.plugin.sidecar.settings.defaultDecimals, this.plugin.sidecar.settings.numberLocale);
 		this.lastCalc = { fn, text };
 		host.beginCalcPlacement(fn, text);
 		this.refreshRibbon();

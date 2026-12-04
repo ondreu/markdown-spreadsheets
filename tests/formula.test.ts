@@ -23,6 +23,8 @@ import {
 	withLayersOf,
 } from "../src/feature/formula";
 import { serialFromIsoDate } from "../src/model/numbers";
+import { formatStoredResult } from "../src/feature/resultFormat";
+import { formatNumbers } from "../src/feature/transform";
 import { addInlineFormat, removeInlineFormat } from "../src/feature/ops";
 
 function grid(rows: string[][]): GridModel {
@@ -160,6 +162,51 @@ describe("expression language", () => {
 		setRaw(m, 4, 0, buildFormulaCell("", "A2+A3-A4"));
 		recalculate(m, { format: String, numberOpts: { locale: "ja-JP" } });
 		expect(stripFormula(getRaw(m, 4, 0))).toBe("2500");
+	});
+
+	it("rewrites an existing display when the stored-format opt-in asks for it", () => {
+		const m = grid([["A"], ["2500"], ["2500 %%=A2*1%%"], ["%%=A3+1%%"]]);
+		const format = (v: number) => formatStoredResult(v, { decimals: 2, locale: "ja-JP", formatted: true });
+		// The guard keeps a display that already reads as the value; forceFormat is what lets the
+		// opt-in replace it with the configured format.
+		recalculate(m, { numberOpts: { locale: "ja-JP" }, format });
+		expect(getRaw(m, 2, 0)).toBe("2500 %%=A2*1%%");
+		recalculate(m, { numberOpts: { locale: "ja-JP" }, format, forceFormat: true });
+		expect(getRaw(m, 2, 0)).toBe("2,500.00 %%=A2*1%%");
+		// The dependent formula reads the grouped text back through the locale.
+		expect(getRaw(m, 3, 0)).toBe("2,501.00 %%=A3+1%%");
+	});
+
+	it("keeps percent and currency displays when the opt-in rewrites plain numbers", () => {
+		const m = grid([["A"], ["50% %%=1/2%%"], ["$5 %%=10/2%%"], ["2500 %%=A2*0+2500%%"]]);
+		const format = (v: number) => formatStoredResult(v, { decimals: 2, locale: "en-US", formatted: true });
+		recalculate(m, { numberOpts: { locale: "en-US" }, format, forceFormat: true });
+		// A number formatter cannot reproduce these decorations; rewriting the unchanged value would
+		// silently change what the cell says.
+		expect(getRaw(m, 1, 0)).toBe("50% %%=1/2%%");
+		expect(getRaw(m, 2, 0)).toBe("$5 %%=10/2%%");
+		expect(getRaw(m, 3, 0)).toBe("2,500.00 %%=A2*0+2500%%");
+	});
+
+	it("rewrites a plain display that carries a marker comment", () => {
+		const m = grid([["A"], ["2500 %%cf1%% %%=2500%%"]]);
+		const format = (v: number) => formatStoredResult(v, { decimals: 2, locale: "en-US", formatted: true });
+		recalculate(m, { numberOpts: { locale: "en-US" }, format, forceFormat: true });
+		// `%%cf1%%` is not a recognised rule comment, so it stays in the display; the %% pair must
+		// not make isPlainNumberDisplay think the cell is percent-decorated.
+		expect(getRaw(m, 1, 0)).toBe("2,500.00 %%cf1%% %%=2500%%");
+	});
+
+	it("keeps a currency-formatted formula display through a recalculation", () => {
+		const m = grid([["A"], ["2500 %%=2500%%"]]);
+		const changed = formatNumbers(m, { r1: 1, c1: 0, r2: 1, c2: 0 }, { style: "currency", decimals: 2, locale: "ja-JP", currency: "CZK", grouping: true });
+		expect(changed).toBe(1);
+		const formatted = getRaw(m, 1, 0);
+		expect(stripFormula(formatted)).toMatch(/^CZK\s2,500\.00$/);
+		// The display reads back as the number, so the recalculation keeps the currency instead of
+		// rewriting it to the plain form.
+		recalculate(m, { format: String, numberOpts: { locale: "ja-JP" } });
+		expect(getRaw(m, 1, 0)).toBe(formatted);
 	});
 
 	it("aggregates skip text and empties", () => {

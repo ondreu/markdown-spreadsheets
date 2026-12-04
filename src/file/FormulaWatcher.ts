@@ -1,10 +1,11 @@
 import { TFile, type Vault } from "obsidian";
-import { formatStoredNumber, numberOptions } from "../model/numbers";
+import { numberOptions } from "../model/numbers";
 import { applyConditionalFormats } from "../feature/conditional";
 import { parseTable } from "../model/parse";
 import { serializeTable } from "../model/serialize";
-import { conditionalEnabled, formulasEnabled, type MarkdownSpreadsheetsSettings } from "../settings";
+import { conditionalEnabled, formulasEnabled, storesFormattedResults, type MarkdownSpreadsheetsSettings } from "../settings";
 import { recalculate } from "../feature/formula";
+import { formatStoredResult } from "../feature/resultFormat";
 import { shiftTableRefs, tableIndexMap } from "../feature/workbook";
 import { scanTables } from "./scanTables";
 import { Writer } from "./Writer";
@@ -101,12 +102,15 @@ export class FormulaWatcher {
 				const formatted = conditionalEnabled(settings) ? applyConditionalFormats(model, numberOpts) : [];
 				const result = recalculate(model, {
 					numberOpts,
-					// Same shape as the grid's own formatter: whole numbers without decimals, the
-					// rest at the setting's precision, in the locale the vault is read in.
+					// Same shape as the grid's own formatter: unless the stored-format opt-in is on,
+					// whole numbers keep no decimals and the rest use the setting's precision.
 					format: (value) =>
-						Number.isInteger(value)
-							? formatStoredNumber(value, 0, settings.numberLocale)
-							: formatStoredNumber(value, settings.defaultDecimals, settings.numberLocale),
+						formatStoredResult(value, {
+							decimals: settings.defaultDecimals,
+							locale: settings.numberLocale,
+							formatted: storesFormattedResults(settings),
+						}),
+					forceFormat: storesFormattedResults(settings),
 				});
 				if (result.changed.length === 0 && formatted.length === 0) return tableText;
 				return serializeTable(model, { compact: settings.tableStyle === "compact" });

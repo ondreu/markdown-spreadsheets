@@ -3,6 +3,7 @@ import { parseNumber, type NumberParseOptions } from "../model/numbers";
 import { isDelimiterRow, splitCells } from "../model/parse";
 import type { TableLayout } from "../store/Sidecar";
 import { compareCells, deleteCols, deleteRows, insertCols, insertRows, normalizeRect, peelInline, type Rect } from "./ops";
+import { buildFormulaCell, hasDateMark, parseFormulaCell, withMarkerComments } from "./formula";
 
 /**
  * Data-shaping operations: split and merge columns, de-duplicate, multi-key sort, text and number
@@ -477,7 +478,12 @@ export interface NumberFormatOptions {
 
 /**
  * Rewrites the numeric cells of `rect` as formatted text. The header row is a label and is
- * skipped, as are formula cells (`%%`) and code spans, whose text is literal on purpose.
+ * skipped, as are code spans, whose text is literal on purpose.
+ *
+ * A formula cell is rewritten through its display: the expression and any rule/date markers stay
+ * where they were, so `5 %%=A1%%` becomes `$5.00 %%=A1%%` rather than losing its formula. A cell
+ * whose display is a date marker is left alone, because formatting a date as currency is not a
+ * number format.
  *
  * The result is plain text in the note — GFM has no number formats (D1) — so emphasis around the
  * number is kept: `**42**` stays bold. Returns the number of cells changed.
@@ -503,7 +509,22 @@ export function formatNumbers(model: GridModel, rect: Rect, opts: NumberFormatOp
 	for (let row = Math.max(1, r.r1); row <= r.r2; row++) {
 		for (let col = r.c1; col <= r.c2; col++) {
 			const raw = getRaw(model, row, col);
-			if (raw === "" || raw.includes("%%")) continue;
+			if (raw === "") continue;
+			const formula = parseFormulaCell(raw);
+			if (formula !== null) {
+				if (hasDateMark(raw)) continue;
+				const peeled = peelInline(formula.display);
+				if (peeled.layers.includes("`")) continue;
+				const n = parseNumber(peeled.inner, numberOpts);
+				if (n === null) continue;
+				let display = formatter.format(n);
+				for (let i = peeled.layers.length - 1; i >= 0; i--) display = `${peeled.layers[i]}${display}${peeled.layers[i]}`;
+				const next = withMarkerComments(buildFormulaCell(display, formula.expr), raw);
+				if (next === raw) continue;
+				setRaw(model, row, col, next);
+				changed++;
+				continue;
+			}
 			const peeled = peelInline(raw);
 			if (peeled.layers.includes("`")) continue;
 			const n = parseNumber(peeled.inner, numberOpts);

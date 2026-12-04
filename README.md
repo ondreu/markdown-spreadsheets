@@ -83,7 +83,9 @@ No table yet? **Insert a new table and open it as a spreadsheet** creates one at
 - **Formulas** that stay readable without the plugin (see [below](#formulas)), a **totals row** in
   one click, **compute a column** from an expression such as `[Qty] * [Unit price]`.
 - **Column statistics**, **format numbers** as currency, percent or fixed decimals, and one-off
-  results (`Calculate`) inserted as plain values.
+  results (`Calculate`) inserted as plain values. The **Format numbers** panel remembers the last
+  style, decimal places, grouping and currency you used, and it formats a formula's displayed value
+  without touching the expression.
 - **Pivot**: open the tables of a note as a temporary, read-only grid — group the rows by one column
   and sum, average, count, min or max another. Pick **one table or several**: rows are appended and
   columns matched by header, so a month per table pivots as one. A **lookup** can bring a column over
@@ -227,7 +229,8 @@ Obsidian's settings.
 | Recalculate when a note changes | On | Off if your vault is Synced and you would rather the numbers change only while the grid is open. |
 | Status bar figures | Sum, average, count | Add minimum, maximum or filled cells. |
 | CSV delimiter, byte order mark | `;`, on | What Excel expects where the comma is the decimal mark. |
-| Number locale | System | The decimal mark results are written and read with. Results carry no thousands separators (`2500`, not `2,500`), so a note reads the same anywhere; grouped text from older notes or **Format numbers** is still read through the locale. |
+| Number locale | System | The decimal mark results are written and read with. Results carry no thousands separators (`2500`, not `2,500`) unless **Store formula results with the number format** is on, so a note reads the same anywhere; grouped text from older notes or **Format numbers** is still read through the locale. |
+| Store formula results with the number format | Off | Writes the configured format into the cell (`2,500.00`), not just the grid. Requires **Number locale**; the note then depends on it. |
 | Group thousands in the grid | Off | Display only — the grid draws `2,500` while the note keeps `2500`. |
 | Show the button in reading view | Off | The Live Preview button is always there; this adds it to reading view. It never appears in a PDF. |
 

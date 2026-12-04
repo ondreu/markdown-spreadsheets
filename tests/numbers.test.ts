@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+	clampDecimals,
 	formatNumber,
 	formatStoredNumber,
+	isPlainNumberDisplay,
 	isoDateFromSerial,
 	isoFromSerial,
 	isNumeric,
@@ -82,8 +84,24 @@ describe("parseNumber", () => {
 
 	it("sees through inline markdown and currency", () => {
 		expect(parseNumber("**42**")).toBe(42);
-		expect(parseNumber("1 234 Kč")).toBe(null);
+		expect(parseNumber("1 234 Kč")).toBe(1234);
 		expect(parseNumber("€ 99,50")).toBeCloseTo(99.5);
+	});
+
+	it("reads the currency forms the plugin writes", () => {
+		expect(parseNumber("CZK 2,500.00", { locale: "ja-JP" })).toBe(2500);
+		expect(parseNumber("2 500,00 Kč", { locale: "cs-CZ" })).toBe(2500);
+		expect(parseNumber("2.500,00 CZK", { locale: "de-DE" })).toBe(2500);
+		expect(parseNumber("US$ 5")).toBe(5);
+		expect(parseNumber("5 Kč")).toBe(5);
+		expect(parseNumber("5 kč")).toBe(5);
+	});
+
+	it("does not mistake ordinary words for currency codes", () => {
+		// TOP, CUP and ALL are real ISO codes, but also ordinary three-letter words.
+		expect(parseNumber("TOP 5")).toBe(null);
+		expect(parseNumber("CUP 5")).toBe(null);
+		expect(parseNumber("ALL 5")).toBe(null);
 	});
 
 	it("reads percentages and accounting negatives", () => {
@@ -134,6 +152,26 @@ describe("parseNumber", () => {
 				}
 			}
 		}
+	});
+});
+
+describe("stored-format guards", () => {
+	it("recognises a plain number display", () => {
+		expect(isPlainNumberDisplay("2500")).toBe(true);
+		expect(isPlainNumberDisplay("**1 200**")).toBe(true);
+		expect(isPlainNumberDisplay("50%")).toBe(false);
+		expect(isPlainNumberDisplay("€ 5")).toBe(false);
+		expect(isPlainNumberDisplay("CZK 2,500.00")).toBe(false);
+		expect(isPlainNumberDisplay("2 500,00 Kč")).toBe(false);
+		expect(isPlainNumberDisplay("(1 234,50)")).toBe(false);
+		// A formula display can carry a marker comment; the %% pair is not a percent sign.
+		expect(isPlainNumberDisplay("2500 %%cf1%%")).toBe(true);
+	});
+
+	it("clamps the shared decimal range", () => {
+		expect(clampDecimals(-1)).toBe(0);
+		expect(clampDecimals(2.6)).toBe(3);
+		expect(clampDecimals(99)).toBe(8);
 	});
 });
 

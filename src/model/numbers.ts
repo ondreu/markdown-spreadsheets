@@ -9,6 +9,47 @@
 const SPACES = /[\s\u00a0\u202f\u2009\u2007\u2060]/g;
 /** Currency symbols and the Unicode currency block. */
 const CURRENCY = /[$€£¥₽₴₹¢₠-₿]/g;
+/** The same set without the stateful `g` flag, for a single test. */
+const CURRENCY_MARK = /[$€£¥₽₴₹¢₠-₿]/;
+const PERCENT_MARK = /[%\u2030]/;
+
+/**
+ * The currency names and codes the plugin itself can write.
+ *
+ * `Intl` writes a symbol for USD/EUR/JPY but a code for CZK (`CZK 2,500.00`) and a word for Czech
+ * (`2 500,00 Kč`). The parser has to read back what the writer produced, or a formula that
+ * references a formatted cell stops seeing a number.
+ *
+ * The code list is deliberately the common currencies, not every ISO code: `TOP`, `CUP` and `ALL`
+ * are valid codes for Tonga, Cuba and Albania, and treating them as currency would turn a text
+ * cell such as `TOP 5` into a number. The words are the common non-ISO forms.
+ */
+const KNOWN_CURRENCIES = new Set([
+	"AED", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EGP", "EUR", "GBP", "HKD", "HUF",
+	"IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "RSD",
+	"RUB", "SAR", "SEK", "SGD", "THB", "TRY", "UAH", "USD", "ZAR",
+]);
+const CURRENCY_WORDS = new Set(["kč", "zł", "kr", "kr.", "us$", "r$", "c$", "a$", "jp¥", "cn¥"]);
+
+function isCurrencyWord(token: string): boolean {
+	const bare = token.replace(/\.$/, "");
+	return (
+		CURRENCY_WORDS.has(token.toLowerCase()) ||
+		CURRENCY_WORDS.has(bare.toLowerCase()) ||
+		KNOWN_CURRENCIES.has(token.toUpperCase()) ||
+		KNOWN_CURRENCIES.has(bare.toUpperCase())
+	);
+}
+
+/** Drops a leading or trailing currency code/word, leaving the number it decorates. */
+function stripCurrencyName(text: string): string {
+	const lead = /^(\p{L}{2,3}\.?)\s+/u.exec(text);
+	if (lead && isCurrencyWord(lead[1])) return text.slice(lead[0].length);
+	const trail = /\s+((?:\p{L}{1,3}\.?)|(?:\p{L}{1,2}\$))$/u.exec(text);
+	if (trail && isCurrencyWord(trail[1])) return text.slice(0, trail.index);
+	// `US$ 5`, `JP¥ 5`: letters glued to the symbol, which is stripped later.
+	return text.replace(/^[A-Za-z]{1,2}(?=[$€£¥₽₴₹¢₠-₿])/, "");
+}
 const NUMERIC_CORE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 const INLINE_WRAPPERS = ["**", "__", "~~", "*", "_", "`"];
@@ -48,6 +89,27 @@ export function stripObsidianComments(s: string): string {
 		out += s.slice(at, open);
 		at = close + 2;
 	}
+}
+
+/**
+ * True when a cell display is a plain number, with no percent, currency or accounting decoration.
+ *
+ * `forceFormat` may only rewrite these: `50%` and `€ 5` are formats a number formatter cannot
+ * reproduce, and rewriting an unchanged value would silently change how the cell reads.
+ */
+export function isPlainNumberDisplay(text: string): boolean {
+	const core = stripInlineMarkdown(stripObsidianComments(text)).trim();
+	if (stripCurrencyName(core) !== core) return false;
+	if (PERCENT_MARK.test(core) || CURRENCY_MARK.test(core)) return false;
+	return !/^\(.*\)$/.test(core);
+}
+
+/** The decimal range the settings tab and the Format numbers panel share. */
+export const MAX_DECIMALS = 8;
+
+export function clampDecimals(value: number): number {
+	const rounded = Number.isFinite(value) ? Math.round(value) : 0;
+	return Math.max(0, Math.min(MAX_DECIMALS, rounded));
 }
 
 /**
@@ -131,6 +193,7 @@ export function numberOptions(settings: { readonly numberLocale: string }): Numb
 export function parseNumber(text: string, opts: NumberParseOptions = {}): number | null {
 	let s = stripInlineMarkdown(stripObsidianComments(text));
 	if (s === "") return null;
+	s = stripCurrencyName(s);
 
 	let percent = false;
 	if (s.endsWith("%")) {
@@ -295,6 +358,16 @@ function render(value: number, decimals: number, locale: string | undefined, gro
  */
 export function formatStoredNumber(value: number, decimals: number, locale?: string): string {
 	return render(value, decimals, locale, false);
+}
+
+/**
+ * The stored form the opt-in writes: grouped, with fixed decimal places.
+ *
+ * Only `formatStoredResult` should call this. The note then depends on the locale: `2,500` is 2.5
+ * under `de-DE`. That is the trade the option asks for (decision 51).
+ */
+export function formatStoredNumberFormatted(value: number, decimals: number, locale?: string): string {
+	return render(value, decimals, locale, true);
 }
 
 /** Formats a number for display only (status bar, dialogs), grouped for readability. */

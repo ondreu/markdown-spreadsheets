@@ -2,9 +2,10 @@ import { Component, MarkdownRenderer, Menu, moment, type App } from "obsidian";
 import { cellLabel, colName, rangeLabel } from "../model/address";
 import { cloneModel, getRaw, recomputeUsedRange, setRaw, type Align, type GridModel } from "../model/GridModel";
 import { fnv1a } from "../model/hash";
-import { formatStoredNumber, numberOptions, type NumberParseOptions } from "../model/numbers";
+import { numberOptions, type NumberParseOptions } from "../model/numbers";
 import { groupForDisplay } from "../feature/displayNumber";
-import { conditionalEnabled, type MarkdownSpreadsheetsSettings } from "../settings";
+import { formatStoredResult } from "../feature/resultFormat";
+import { conditionalEnabled, storesFormattedResults, type MarkdownSpreadsheetsSettings } from "../settings";
 import type { TableLayout } from "../store/Sidecar";
 import { areasBlock, fromMarkdownTable, fromTsv, looksLikeGrid, shiftFormulas, toTsv, visibleRows } from "../feature/clipboard";
 import {
@@ -416,7 +417,6 @@ export class GridHost {
 
 	/* ------------------------------------------------------------- formulas */
 
-	/** How a computed value is written: whole numbers without decimals, others to the table's places. */
 	/** The cell formatter, for a view that has to calculate other tables of the note too. */
 	formatValueFor(value: number): string {
 		return this.formatValue(value);
@@ -452,13 +452,19 @@ export class GridHost {
 	/** Recalculates through the view when it can build a workbook, alone otherwise. */
 	private recalc(model: GridModel): number {
 		if (this.ctx.callbacks.onRecalculate) return this.ctx.callbacks.onRecalculate(model);
-		return recalculate(model, { numberOpts: this.numberOpts(), format: this.formatValue }).changed.length;
+		return recalculate(model, {
+			numberOpts: this.numberOpts(),
+			format: this.formatValue,
+			forceFormat: storesFormattedResults(this.ctx.settings),
+		}).changed.length;
 	}
 
 	private formatValue = (value: number): string =>
-		Number.isInteger(value)
-			? formatStoredNumber(value, 0, this.ctx.settings.numberLocale)
-			: formatStoredNumber(value, this.layout.decimals, this.ctx.settings.numberLocale);
+		formatStoredResult(value, {
+			decimals: this.ctx.settings.defaultDecimals,
+			locale: this.ctx.settings.numberLocale,
+			formatted: storesFormattedResults(this.ctx.settings),
+		});
 
 	private hasFormulas(): boolean {
 		for (const cell of this.model.cells.values()) if (isFormulaCell(cell.raw)) return true;
