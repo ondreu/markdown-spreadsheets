@@ -24,6 +24,7 @@ import {
 } from "../src/feature/formula";
 import { serialFromIsoDate } from "../src/model/numbers";
 import { formatStoredResult } from "../src/feature/resultFormat";
+import { formatNumbers } from "../src/feature/transform";
 import { addInlineFormat, removeInlineFormat } from "../src/feature/ops";
 
 function grid(rows: string[][]): GridModel {
@@ -185,6 +186,18 @@ describe("expression language", () => {
 		expect(getRaw(m, 1, 0)).toBe("50% %%=1/2%%");
 		expect(getRaw(m, 2, 0)).toBe("$5 %%=10/2%%");
 		expect(getRaw(m, 3, 0)).toBe("2,500.00 %%=A2*0+2500%%");
+	});
+
+	it("keeps a currency-formatted formula display through a recalculation", () => {
+		const m = grid([["A"], ["2500 %%=2500%%"]]);
+		const changed = formatNumbers(m, { r1: 1, c1: 0, r2: 1, c2: 0 }, { style: "currency", decimals: 2, locale: "ja-JP", currency: "CZK", grouping: true });
+		expect(changed).toBe(1);
+		const formatted = getRaw(m, 1, 0);
+		expect(stripFormula(formatted)).toMatch(/^CZK\s2,500\.00$/);
+		// The display reads back as the number, so the recalculation keeps the currency instead of
+		// rewriting it to the plain form.
+		recalculate(m, { format: String, numberOpts: { locale: "ja-JP" } });
+		expect(getRaw(m, 1, 0)).toBe(formatted);
 	});
 
 	it("aggregates skip text and empties", () => {

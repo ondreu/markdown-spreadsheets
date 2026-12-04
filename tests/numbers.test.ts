@@ -84,8 +84,16 @@ describe("parseNumber", () => {
 
 	it("sees through inline markdown and currency", () => {
 		expect(parseNumber("**42**")).toBe(42);
-		expect(parseNumber("1 234 Kč")).toBe(null);
+		expect(parseNumber("1 234 Kč")).toBe(1234);
 		expect(parseNumber("€ 99,50")).toBeCloseTo(99.5);
+	});
+
+	it("reads the currency forms the plugin writes", () => {
+		expect(parseNumber("CZK 2,500.00", { locale: "ja-JP" })).toBe(2500);
+		expect(parseNumber("2 500,00 Kč", { locale: "cs-CZ" })).toBe(2500);
+		expect(parseNumber("2.500,00 CZK", { locale: "de-DE" })).toBe(2500);
+		expect(parseNumber("US$ 5")).toBe(5);
+		expect(parseNumber("5 Kč")).toBe(5);
 	});
 
 	it("reads percentages and accounting negatives", () => {
@@ -145,6 +153,8 @@ describe("stored-format guards", () => {
 		expect(isPlainNumberDisplay("**1 200**")).toBe(true);
 		expect(isPlainNumberDisplay("50%")).toBe(false);
 		expect(isPlainNumberDisplay("€ 5")).toBe(false);
+		expect(isPlainNumberDisplay("CZK 2,500.00")).toBe(false);
+		expect(isPlainNumberDisplay("2 500,00 Kč")).toBe(false);
 		expect(isPlainNumberDisplay("(1 234,50)")).toBe(false);
 	});
 

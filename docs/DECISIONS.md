@@ -988,3 +988,15 @@ the guard against locale ping-pong is back on.
 The rewrite is limited to plain number displays. A hand-typed `50%`, `€ 5` or `(1 234,50)` keeps its
 display when the value did not change: a number formatter cannot reproduce that decoration, and
 stripping it silently would change what the cell says.
+
+## 52. Format numbers rewrites a formula's display, not its expression
+
+`Format numbers` used to skip every cell containing `%%`, which left Flatten as the only way to put
+a formatted result into the note — and Flatten drops the formula. It now parses the cell into its
+display and expression, formats only the display, and rebuilds the cell with `withMarkerComments`,
+so the formula, a conditional rule and a date marker survive. A date marker is left alone: turning
+`2026-03-15` into a currency is not a number format.
+
+The parser also reads the currency names the writer itself emits — `CZK 2,500.00`, `2 500,00 Kč`,
+`US$ 5` — because a formatted result that a formula cannot read back is worse than no format at
+all. This is what lets a formula reference a cell that `Format numbers` turned into currency.

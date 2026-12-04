@@ -12,6 +12,45 @@ const CURRENCY = /[$€£¥₽₴₹¢₠-₿]/g;
 /** The same set without the stateful `g` flag, for a single test. */
 const CURRENCY_MARK = /[$€£¥₽₴₹¢₠-₿]/;
 const PERCENT_MARK = /[%\u2030]/;
+
+/**
+ * The currency names and codes the plugin itself can write.
+ *
+ * `Intl` writes a symbol for USD/EUR/JPY but a code for CZK (`CZK 2,500.00`) and a word for Czech
+ * (`2 500,00 Kč`). The parser has to read back what the writer produced, or a formula that
+ * references a formatted cell stops seeing a number. `supportedValuesOf` keeps the ISO list
+ * current; the words are the common non-ISO forms.
+ */
+const ISO_CURRENCIES: ReadonlySet<string> = (() => {
+	const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
+	if (typeof supported !== "function") return new Set(["CZK", "EUR", "USD", "GBP", "JPY", "CHF", "PLN"]);
+	try {
+		return new Set(supported("currency"));
+	} catch {
+		return new Set(["CZK", "EUR", "USD", "GBP", "JPY", "CHF", "PLN"]);
+	}
+})();
+const CURRENCY_WORDS = new Set(["Kč", "zł", "kr", "kr.", "US$", "R$", "C$", "A$", "JP¥", "CN¥"]);
+
+function isCurrencyWord(token: string): boolean {
+	const bare = token.replace(/\.$/, "");
+	return (
+		CURRENCY_WORDS.has(token) ||
+		CURRENCY_WORDS.has(bare) ||
+		ISO_CURRENCIES.has(token.toUpperCase()) ||
+		ISO_CURRENCIES.has(bare.toUpperCase())
+	);
+}
+
+/** Drops a leading or trailing currency code/word, leaving the number it decorates. */
+function stripCurrencyName(text: string): string {
+	const lead = /^(\p{L}{2,3}\.?)\s+/u.exec(text);
+	if (lead && isCurrencyWord(lead[1])) return text.slice(lead[0].length);
+	const trail = /\s+((?:\p{L}{1,3}\.?)|(?:\p{L}{1,2}\$))$/u.exec(text);
+	if (trail && isCurrencyWord(trail[1])) return text.slice(0, trail.index);
+	// `US$ 5`, `JP¥ 5`: letters glued to the symbol, which is stripped later.
+	return text.replace(/^[A-Za-z]{1,2}(?=[$€£¥₽₴₹¢₠-₿])/, "");
+}
 const NUMERIC_CORE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 const INLINE_WRAPPERS = ["**", "__", "~~", "*", "_", "`"];
@@ -60,8 +99,9 @@ export function stripObsidianComments(s: string): string {
  * reproduce, and rewriting an unchanged value would silently change how the cell reads.
  */
 export function isPlainNumberDisplay(text: string): boolean {
-	if (PERCENT_MARK.test(text) || CURRENCY_MARK.test(text)) return false;
 	const core = stripInlineMarkdown(stripObsidianComments(text)).trim();
+	if (stripCurrencyName(core) !== core) return false;
+	if (PERCENT_MARK.test(core) || CURRENCY_MARK.test(core)) return false;
 	return !/^\(.*\)$/.test(core);
 }
 
@@ -154,6 +194,7 @@ export function numberOptions(settings: { readonly numberLocale: string }): Numb
 export function parseNumber(text: string, opts: NumberParseOptions = {}): number | null {
 	let s = stripInlineMarkdown(stripObsidianComments(text));
 	if (s === "") return null;
+	s = stripCurrencyName(s);
 
 	let percent = false;
 	if (s.endsWith("%")) {

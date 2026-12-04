@@ -227,11 +227,21 @@ describe("columnStats and distinctColumnValues", () => {
 });
 
 describe("formatNumbers", () => {
-	it("formats numeric data cells, keeping emphasis and skipping the header, text and formulas", () => {
+	it("formats numeric data cells, keeping emphasis and rewriting a formula's display", () => {
 		const model = parseTable("| 1234 |\n| --- |\n| 1234.5 |\n| **42** |\n| text |\n| 5 %%=A1%% |\n| `7` |\n");
 		const n = formatNumbers(model, { r1: 0, c1: 0, r2: 5, c2: 0 }, { style: "number", decimals: 2, locale: "en-US", grouping: true });
-		expect(n).toBe(2);
-		expect(grid(model).map((r) => r[0])).toEqual(["1234", "1,234.50", "**42.00**", "text", "5 %%=A1%%", "`7`"]);
+		expect(n).toBe(3);
+		expect(grid(model).map((r) => r[0])).toEqual(["1234", "1,234.50", "**42.00**", "text", "5.00 %%=A1%%", "`7`"]);
+	});
+
+	it("keeps a formula's markers and skips a date display", () => {
+		const model = parseTable("| A |\n| --- |\n| 5 %%cf A2>1 bold%% %%=A2%% |\n| 2026-03-15 %%date%% %%=A2+1%% |\n");
+		const n = formatNumbers(model, { r1: 1, c1: 0, r2: 2, c2: 0 }, { style: "currency", decimals: 2, locale: "en-US", currency: "USD", grouping: true });
+		expect(n).toBe(1);
+		expect(grid(model).slice(1)).toEqual([
+			["$5.00 %%cf A2>1 bold%% %%=A2%%"],
+			["2026-03-15 %%date%% %%=A2+1%%"],
+		]);
 	});
 
 	it("formats percent and currency", () => {
