@@ -120,9 +120,13 @@ describe("Sidecar number format defaults", () => {
 				[KEY]: { colWidths: [120], rowHeights: {}, wrapCols: [], frozenRows: 1, frozenCols: 0, decimals: 2 },
 			},
 		};
+		let saved: Record<string, unknown> | null = null;
 		const plugin = {
 			loadData: () => Promise.resolve(stored),
-			saveData: () => Promise.resolve(),
+			saveData: (data: Record<string, unknown>) => {
+				saved = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+				return Promise.resolve();
+			},
 		} as unknown as Plugin;
 		const sidecar = new Sidecar(plugin);
 		await sidecar.load();
@@ -130,6 +134,9 @@ describe("Sidecar number format defaults", () => {
 		const layout = sidecar.getLayout(KEY);
 		expect(layout.colWidths).toEqual([120]);
 		expect((layout as unknown as Record<string, unknown>).decimals).toBeUndefined();
+		await sidecar.saveNow();
+		const tables = (saved as unknown as { tables: Record<string, Record<string, unknown>> }).tables;
+		expect(tables[KEY].decimals).toBeUndefined();
 	});
 
 	it("repairs a hand-edited defaults object instead of trusting it", async () => {

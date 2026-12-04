@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+	clampDecimals,
 	formatNumber,
 	formatStoredNumber,
+	isPlainNumberDisplay,
 	isoDateFromSerial,
 	isoFromSerial,
 	isNumeric,
@@ -134,6 +136,22 @@ describe("parseNumber", () => {
 				}
 			}
 		}
+	});
+});
+
+describe("stored-format guards", () => {
+	it("recognises a plain number display", () => {
+		expect(isPlainNumberDisplay("2500")).toBe(true);
+		expect(isPlainNumberDisplay("**1 200**")).toBe(true);
+		expect(isPlainNumberDisplay("50%")).toBe(false);
+		expect(isPlainNumberDisplay("€ 5")).toBe(false);
+		expect(isPlainNumberDisplay("(1 234,50)")).toBe(false);
+	});
+
+	it("clamps the shared decimal range", () => {
+		expect(clampDecimals(-1)).toBe(0);
+		expect(clampDecimals(2.6)).toBe(3);
+		expect(clampDecimals(99)).toBe(8);
 	});
 });
 

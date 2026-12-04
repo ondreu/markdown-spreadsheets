@@ -9,6 +9,9 @@
 const SPACES = /[\s\u00a0\u202f\u2009\u2007\u2060]/g;
 /** Currency symbols and the Unicode currency block. */
 const CURRENCY = /[$€£¥₽₴₹¢₠-₿]/g;
+/** The same set without the stateful `g` flag, for a single test. */
+const CURRENCY_MARK = /[$€£¥₽₴₹¢₠-₿]/;
+const PERCENT_MARK = /[%\u2030]/;
 const NUMERIC_CORE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 const INLINE_WRAPPERS = ["**", "__", "~~", "*", "_", "`"];
@@ -48,6 +51,26 @@ export function stripObsidianComments(s: string): string {
 		out += s.slice(at, open);
 		at = close + 2;
 	}
+}
+
+/**
+ * True when a cell display is a plain number, with no percent, currency or accounting decoration.
+ *
+ * `forceFormat` may only rewrite these: `50%` and `€ 5` are formats a number formatter cannot
+ * reproduce, and rewriting an unchanged value would silently change how the cell reads.
+ */
+export function isPlainNumberDisplay(text: string): boolean {
+	if (PERCENT_MARK.test(text) || CURRENCY_MARK.test(text)) return false;
+	const core = stripInlineMarkdown(stripObsidianComments(text)).trim();
+	return !/^\(.*\)$/.test(core);
+}
+
+/** The decimal range the settings tab and the Format numbers panel share. */
+export const MAX_DECIMALS = 8;
+
+export function clampDecimals(value: number): number {
+	const rounded = Number.isFinite(value) ? Math.round(value) : 0;
+	return Math.max(0, Math.min(MAX_DECIMALS, rounded));
 }
 
 /**

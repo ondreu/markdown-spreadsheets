@@ -984,3 +984,7 @@ on the machine that wrote it, which is the dependency decision 48 exists to avoi
 sets `forceFormat` in `recalculate`, so an existing display that already reads as the same number is
 rewritten once; turning it off leaves already formatted text alone until the value changes, because
 the guard against locale ping-pong is back on.
+
+The rewrite is limited to plain number displays. A hand-typed `50%`, `€ 5` or `(1 234,50)` keeps its
+display when the value did not change: a number formatter cannot reproduce that decoration, and
+stripping it silently would change what the cell says.

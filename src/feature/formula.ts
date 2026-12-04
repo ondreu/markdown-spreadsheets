@@ -5,6 +5,7 @@ import {
 	parseNumber,
 	serialFromIsoDate,
 	stripInlineMarkdown,
+	isPlainNumberDisplay,
 	type NumberParseOptions,
 } from "../model/numbers";
 import { peelInline } from "./ops";
@@ -1572,7 +1573,7 @@ export function recalculate(model: GridModel, opts: RecalcOptions): RecalcResult
 				// on that machine an edit — two devices would rewrite the note back and forth forever.
 				// The stored-format opt-in asks for that rewrite, so it turns the guard off once the
 				// human has chosen the locale-dependent form (decision 51).
-				if (!opts.forceFormat) {
+				if (!opts.forceFormat || !isPlainNumberDisplay(entry.cell.display)) {
 					const shown = parseNumber(entry.cell.display, opts.numberOpts);
 					if (shown !== null && Math.abs(shown - n) <= 1e-9 * Math.max(1, Math.abs(shown))) continue;
 				}

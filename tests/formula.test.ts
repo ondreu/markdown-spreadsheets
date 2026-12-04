@@ -176,6 +176,17 @@ describe("expression language", () => {
 		expect(getRaw(m, 3, 0)).toBe("2,501.00 %%=A3+1%%");
 	});
 
+	it("keeps percent and currency displays when the opt-in rewrites plain numbers", () => {
+		const m = grid([["A"], ["50% %%=1/2%%"], ["$5 %%=10/2%%"], ["2500 %%=A2*0+2500%%"]]);
+		const format = (v: number) => formatStoredResult(v, { decimals: 2, locale: "en-US", formatted: true });
+		recalculate(m, { numberOpts: { locale: "en-US" }, format, forceFormat: true });
+		// A number formatter cannot reproduce these decorations; rewriting the unchanged value would
+		// silently change what the cell says.
+		expect(getRaw(m, 1, 0)).toBe("50% %%=1/2%%");
+		expect(getRaw(m, 2, 0)).toBe("$5 %%=10/2%%");
+		expect(getRaw(m, 3, 0)).toBe("2,500.00 %%=A2*0+2500%%");
+	});
+
 	it("aggregates skip text and empties", () => {
 		const m = model();
 		expect(evalAt(m, 5, 0, "SUM(B2:B4)")).toBe("5");

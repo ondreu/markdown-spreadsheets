@@ -11,7 +11,7 @@ import {
 } from "obsidian";
 import { colName } from "../model/address";
 import { density, filledCount, getRaw, recomputeUsedRange, setRaw, shrinkToData, type Align, type GridModel } from "../model/GridModel";
-import { formatCompact, numberOptions } from "../model/numbers";
+import { clampDecimals, formatCompact, numberOptions } from "../model/numbers";
 import { conditionalEnabled, formulasEnabled, resolveTouchLayout, storesFormattedResults, type StatusStat } from "../settings";
 import { parseTable } from "../model/parse";
 import { serializeTable } from "../model/serialize";
@@ -2197,7 +2197,7 @@ export class GridView extends ItemView {
 		const settings = this.plugin.sidecar.settings;
 		const defaults: NumberFormatDefaults = this.plugin.sidecar.numberFormatDefaults ?? {
 			style: "number",
-			decimals: settings.defaultDecimals,
+			decimals: clampDecimals(settings.defaultDecimals),
 			grouping: false,
 			currency: "CZK",
 		};
@@ -2213,7 +2213,7 @@ export class GridView extends ItemView {
 				// starts where this one ended, not at unrelated defaults (decision 50).
 				this.plugin.sidecar.setNumberFormatDefaults({
 					style: options.style,
-					decimals: options.decimals,
+					decimals: clampDecimals(options.decimals),
 					grouping: options.grouping,
 					currency: options.currency?.trim() ? options.currency.trim().toUpperCase() : "CZK",
 				});

@@ -1,6 +1,7 @@
 import type { Plugin } from "obsidian";
 import type { Anchor } from "../file/AnchorResolver";
 import { DEFAULT_SETTINGS, type MarkdownSpreadsheetsSettings } from "../settings";
+import { clampDecimals } from "../model/numbers";
 
 /**
  * Purely cosmetic per-table state (§8.4).
@@ -143,15 +144,16 @@ export class Sidecar {
 
 	getLayout(key: string): TableLayout {
 		const stored = this.data.tables[key];
+		// 0.15 stored a per-table copy of `defaultDecimals` and never updated it. The setting is
+		// the single source now (decision 50); drop it from the data too, not just the copy, so
+		// the next save clears it on disk.
+		if (stored !== undefined) delete (stored as unknown as Record<string, unknown>).decimals;
 		const layout = Object.assign({}, defaultLayout(), stored ?? {});
 		// Stored objects predate later fields, and a corrupt array would break rendering.
 		if (!Array.isArray(layout.colWidths)) layout.colWidths = [];
 		if (!Array.isArray(layout.wrapCols)) layout.wrapCols = [];
 		if (!Array.isArray(layout.hiddenCols)) layout.hiddenCols = [];
 		if (typeof layout.rowHeights !== "object" || layout.rowHeights === null) layout.rowHeights = {};
-		// 0.15 stored a per-table copy of `defaultDecimals` and never updated it. The setting is
-		// the single source now (decision 50), and an old field is dropped on read.
-		delete (layout as unknown as Record<string, unknown>).decimals;
 		return layout;
 	}
 
@@ -275,10 +277,7 @@ function readNumberFormatDefaults(value: unknown, fallbackDecimals: number): Num
 	if (typeof value !== "object" || value === null) return undefined;
 	const raw = value as Partial<NumberFormatDefaults>;
 	const style = raw.style === "percent" || raw.style === "currency" ? raw.style : "number";
-	const decimals =
-		typeof raw.decimals === "number" && Number.isFinite(raw.decimals)
-			? Math.max(0, Math.min(8, Math.round(raw.decimals)))
-			: Math.max(0, Math.min(8, Math.round(fallbackDecimals)));
+	const decimals = typeof raw.decimals === "number" && Number.isFinite(raw.decimals) ? clampDecimals(raw.decimals) : clampDecimals(fallbackDecimals);
 	const currency =
 		typeof raw.currency === "string" && raw.currency.trim() !== "" ? raw.currency.trim().toUpperCase() : "CZK";
 	return { style, decimals, grouping: raw.grouping === true, currency };
