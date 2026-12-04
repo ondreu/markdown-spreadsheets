@@ -18,27 +18,26 @@ const PERCENT_MARK = /[%\u2030]/;
  *
  * `Intl` writes a symbol for USD/EUR/JPY but a code for CZK (`CZK 2,500.00`) and a word for Czech
  * (`2 500,00 Kč`). The parser has to read back what the writer produced, or a formula that
- * references a formatted cell stops seeing a number. `supportedValuesOf` keeps the ISO list
- * current; the words are the common non-ISO forms.
+ * references a formatted cell stops seeing a number.
+ *
+ * The code list is deliberately the common currencies, not every ISO code: `TOP`, `CUP` and `ALL`
+ * are valid codes for Tonga, Cuba and Albania, and treating them as currency would turn a text
+ * cell such as `TOP 5` into a number. The words are the common non-ISO forms.
  */
-const ISO_CURRENCIES: ReadonlySet<string> = (() => {
-	const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
-	if (typeof supported !== "function") return new Set(["CZK", "EUR", "USD", "GBP", "JPY", "CHF", "PLN"]);
-	try {
-		return new Set(supported("currency"));
-	} catch {
-		return new Set(["CZK", "EUR", "USD", "GBP", "JPY", "CHF", "PLN"]);
-	}
-})();
-const CURRENCY_WORDS = new Set(["Kč", "zł", "kr", "kr.", "US$", "R$", "C$", "A$", "JP¥", "CN¥"]);
+const KNOWN_CURRENCIES = new Set([
+	"AED", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EGP", "EUR", "GBP", "HKD", "HUF",
+	"IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "RSD",
+	"RUB", "SAR", "SEK", "SGD", "THB", "TRY", "UAH", "USD", "ZAR",
+]);
+const CURRENCY_WORDS = new Set(["kč", "zł", "kr", "kr.", "us$", "r$", "c$", "a$", "jp¥", "cn¥"]);
 
 function isCurrencyWord(token: string): boolean {
 	const bare = token.replace(/\.$/, "");
 	return (
-		CURRENCY_WORDS.has(token) ||
-		CURRENCY_WORDS.has(bare) ||
-		ISO_CURRENCIES.has(token.toUpperCase()) ||
-		ISO_CURRENCIES.has(bare.toUpperCase())
+		CURRENCY_WORDS.has(token.toLowerCase()) ||
+		CURRENCY_WORDS.has(bare.toLowerCase()) ||
+		KNOWN_CURRENCIES.has(token.toUpperCase()) ||
+		KNOWN_CURRENCIES.has(bare.toUpperCase())
 	);
 }
 

@@ -94,6 +94,14 @@ describe("parseNumber", () => {
 		expect(parseNumber("2.500,00 CZK", { locale: "de-DE" })).toBe(2500);
 		expect(parseNumber("US$ 5")).toBe(5);
 		expect(parseNumber("5 Kč")).toBe(5);
+		expect(parseNumber("5 kč")).toBe(5);
+	});
+
+	it("does not mistake ordinary words for currency codes", () => {
+		// TOP, CUP and ALL are real ISO codes, but also ordinary three-letter words.
+		expect(parseNumber("TOP 5")).toBe(null);
+		expect(parseNumber("CUP 5")).toBe(null);
+		expect(parseNumber("ALL 5")).toBe(null);
 	});
 
 	it("reads percentages and accounting negatives", () => {

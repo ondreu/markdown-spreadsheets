@@ -999,4 +999,6 @@ so the formula, a conditional rule and a date marker survive. A date marker is l
 
 The parser also reads the currency names the writer itself emits — `CZK 2,500.00`, `2 500,00 Kč`,
 `US$ 5` — because a formatted result that a formula cannot read back is worse than no format at
-all. This is what lets a formula reference a cell that `Format numbers` turned into currency.
+all. This is what lets a formula reference a cell that `Format numbers` turned into currency. The
+code list is the common currencies, not every ISO code: `TOP`, `CUP` and `ALL` are valid codes but
+also ordinary words, and `TOP 5` must stay text.
