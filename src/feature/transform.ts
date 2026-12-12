@@ -1,9 +1,10 @@
 import { getRaw, recomputeUsedRange, setRaw, type GridModel } from "../model/GridModel";
-import { parseNumber, type NumberParseOptions } from "../model/numbers";
+import { addrKey } from "../model/address";
+import { parseNumber, serialFromIsoDate, type NumberParseOptions } from "../model/numbers";
 import { isDelimiterRow, splitCells } from "../model/parse";
 import type { TableLayout } from "../store/Sidecar";
 import { compareCells, deleteCols, deleteRows, insertCols, insertRows, normalizeRect, peelInline, type Rect } from "./ops";
-import { buildFormulaCell, hasDateMark, parseFormulaCell, withMarkerComments } from "./formula";
+import { buildFormulaCell, formulaValues, hasDateMark, parseFormulaCell, withMarkerComments } from "./formula";
 
 /**
  * Data-shaping operations: split and merge columns, de-duplicate, multi-key sort, text and number
@@ -480,10 +481,13 @@ export interface NumberFormatOptions {
  * Rewrites the numeric cells of `rect` as formatted text. The header row is a label and is
  * skipped, as are code spans, whose text is literal on purpose.
  *
- * A formula cell is rewritten through its display: the expression and any rule/date markers stay
- * where they were, so `5 %%=A1%%` becomes `$5.00 %%=A1%%` rather than losing its formula. A cell
- * whose display is a date marker is left alone, because formatting a date as currency is not a
- * number format.
+ * A formula cell is rewritten through the value its expression computes: the expression and
+ * any rule/date markers stay where they were, so `5 %%=A1%%` becomes `$A1.00 %%=A1%%` (with
+ * A1's computed value) rather than losing its formula — and rather than formatting the `5`,
+ * which may be stale or rounded away (#26). A formula that does not evaluate to a number
+ * falls back to its stored display. A cell whose display is a date marker, or already reads
+ * as a date without one, is left alone, because formatting a date as currency is not a
+ * number format and would destroy the date.
  *
  * The result is plain text in the note — GFM has no number formats (D1) — so emphasis around the
  * number is kept: `**42**` stays bold. Returns the number of cells changed.
@@ -505,6 +509,12 @@ export function formatNumbers(model: GridModel, rect: Rect, opts: NumberFormatOp
 		return 0;
 	}
 
+	// The values every formula cell in the table computes, resolved once up
+	// front: a cell that depends on another formula cell must format from
+	// that cell's computed value, not its (possibly rounded) stored display —
+	// the same rule recalculate follows (#26).
+	const computed = formulaValues(model, { numberOpts });
+
 	let changed = 0;
 	for (let row = Math.max(1, r.r1); row <= r.r2; row++) {
 		for (let col = r.c1; col <= r.c2; col++) {
@@ -515,7 +525,18 @@ export function formatNumbers(model: GridModel, rect: Rect, opts: NumberFormatOp
 				if (hasDateMark(raw)) continue;
 				const peeled = peelInline(formula.display);
 				if (peeled.layers.includes("`")) continue;
-				const n = parseNumber(peeled.inner, numberOpts);
+				// A display that already reads as a date stays a date: formatting
+				// its serial as a number would destroy it, and the recalculation
+				// would not restore it (dateText needs the date-shaped display).
+				if (serialFromIsoDate(peeled.inner) !== null) continue;
+				// Format the value the formula computes, not the text it last stored
+				// (#26): the stored display may already be rounded by the global
+				// Decimal places setting, so formatting it would bake that rounding
+				// in — `0.5928` stored as `1` would become `100.00%`, and the next
+				// recalculation would read it back as 1.0 and overwrite it again.
+				// When the expression can't be evaluated to a number, fall back to
+				// the display as it stands.
+				const n = computed.get(addrKey(row, col)) ?? parseNumber(peeled.inner, numberOpts);
 				if (n === null) continue;
 				let display = formatter.format(n);
 				for (let i = peeled.layers.length - 1; i >= 0; i--) display = `${peeled.layers[i]}${display}${peeled.layers[i]}`;

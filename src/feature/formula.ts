@@ -1999,6 +1999,114 @@ export function computeColumn(model: GridModel, target: number, expr: string, op
 }
 
 /**
+ * The computed numeric values of every formula cell in `model`, by address.
+ *
+ * This is the evaluation half of {@link recalculate} on its own: the same
+ * topological pass over formula-to-formula references, without writing
+ * anything back. A cell that depends on another formula cell reads that
+ * cell's computed value here, not its stored display — which may be stale,
+ * or rounded away by the global Decimal places setting (#26). Cells outside
+ * the table (cross-table references) are not resolved in this pass; they
+ * read as errors, as they would without the workbook context.
+ *
+ * {@link formulaValue} and `formatNumbers` format from these values: a
+ * format applied to a stored display would bake its rounding in, and the
+ * next recalculation would overwrite it again.
+ */
+export function formulaValues(
+	model: GridModel,
+	opts: { numberOpts?: NumberParseOptions } = {},
+): Map<string, number> {
+	const entries = new Map<CellAddr, FormulaEntry>();
+	let rows = 0;
+	let cols = 0;
+	for (const [key, cell] of model.cells) {
+		const { row, col } = parseAddrKey(key);
+		rows = Math.max(rows, row + 1);
+		cols = Math.max(cols, col + 1);
+		const f = parseFormulaCell(cell.raw);
+		if (f === null) continue;
+		let ast: Node | null = null;
+		let parseError: FormulaError | null = null;
+		try {
+			ast = parseExpr(f.expr);
+		} catch (e) {
+			parseError = asFormulaError(e);
+		}
+		entries.set(key, { key, row, col, raw: cell.raw, cell: f, ast, parseError });
+	}
+	const out = new Map<string, number>();
+	if (entries.size === 0) return out;
+
+	const computed = new Map<CellAddr, CellValue>();
+	const source: CellSource = {
+		rows,
+		cols,
+		value(row, col) {
+			const key = addrKey(row, col);
+			if (entries.has(key)) return computed.get(key) ?? { t: "err", code: "#CYCLE!" };
+			return classify(getRaw(model, row, col), opts.numberOpts);
+		},
+	};
+	const recalcOpts: RecalcOptions = { format: String, numberOpts: opts.numberOpts };
+
+	const all = Array.from(entries.values()).sort((a, b) => a.row - b.row || a.col - b.col);
+	const pending = new Map<CellAddr, number>();
+	const dependents = new Map<CellAddr, CellAddr[]>();
+	for (const entry of all) {
+		const deps = entry.ast === null ? new Set<CellAddr>() : formulaDeps(entry.ast, all);
+		pending.set(entry.key, deps.size);
+		for (const dep of deps) {
+			const list = dependents.get(dep);
+			if (list === undefined) dependents.set(dep, [entry.key]);
+			else list.push(entry.key);
+		}
+	}
+
+	const queue = all.filter((e) => pending.get(e.key) === 0);
+	for (let qi = 0; qi < queue.length; qi++) {
+		const entry = queue[qi];
+		computed.set(entry.key, evaluateEntry(entry, source, recalcOpts));
+		for (const dependent of dependents.get(entry.key) ?? []) {
+			const left = (pending.get(dependent) ?? 0) - 1;
+			pending.set(dependent, left);
+			if (left === 0) {
+				const next = entries.get(dependent);
+				if (next !== undefined) queue.push(next);
+			}
+		}
+	}
+	for (const entry of all) {
+		const value = computed.get(entry.key);
+		if (value?.t === "num") out.set(entry.key, clean(value.n));
+	}
+	return out;
+}
+
+export function formulaValue(
+	expr: string,
+	model: GridModel,
+	row: number,
+	opts: { numberOpts?: NumberParseOptions; tables?: CellSource[] } = {},
+): number | null {
+	const text = (expr.trim().startsWith("=") ? expr.trim().slice(1) : expr.trim()).trim();
+	if (text === "") return null;
+	let ast: Node;
+	try {
+		ast = new Parser(tokenize(text), null).parse();
+	} catch {
+		return null;
+	}
+	const source: CellSource = sourceOf(model, opts.numberOpts);
+	try {
+		const value = evalValue(ast, { source, row, numberOpts: opts.numberOpts, tables: opts.tables });
+		return value.t === "num" ? clean(value.n) : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
  * Evaluates one expression as if it sat in `row` of a table — a conditional-format rule that tests a
  * formula rather than a value (`if B2>1000`). Returns null when the expression cannot be read or
  * evaluated: a rule that cannot judge a cell has to leave it alone rather than paint it wrong.
