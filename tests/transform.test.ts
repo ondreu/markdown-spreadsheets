@@ -227,11 +227,76 @@ describe("columnStats and distinctColumnValues", () => {
 });
 
 describe("formatNumbers", () => {
-	it("formats numeric data cells, keeping emphasis and rewriting a formula's display", () => {
+	it("formats numeric data cells, keeping emphasis and rewriting a formula's display from its value", () => {
+		// A formula cell is formatted from the value its expression computes
+		// (A1 here is 1234), not from the `5` it last stored — the stored text
+		// can be stale or globally rounded, and formatting it would bake that in
+		// (#26). The expression itself is untouched.
 		const model = parseTable("| 1234 |\n| --- |\n| 1234.5 |\n| **42** |\n| text |\n| 5 %%=A1%% |\n| `7` |\n");
 		const n = formatNumbers(model, { r1: 0, c1: 0, r2: 5, c2: 0 }, { style: "number", decimals: 2, locale: "en-US", grouping: true });
 		expect(n).toBe(3);
-		expect(grid(model).map((r) => r[0])).toEqual(["1234", "1,234.50", "**42.00**", "text", "5.00 %%=A1%%", "`7`"]);
+		expect(grid(model).map((r) => r[0])).toEqual(["1234", "1,234.50", "**42.00**", "text", "1,234.00 %%=A1%%", "`7`"]);
+	});
+
+	it("formats the value a formula computes, not its rounded stored display (#26)", () => {
+		// E18's stored display is `1` — the global Decimal places: 0 rounding of
+		// 0.5928. Formatting that text would write `100.00%`; formatting the
+		// computed value writes `59.28%`, which the recalculation guard then
+		// reads back as the same number and leaves alone.
+		const model = parseTable(
+			"| V |\n| --- |\n| 0.5928 |\n| 1 %%=AVERAGE(A2:A2)%% |\n| %%=A2%% |\n",
+		);
+		const n = formatNumbers(
+			model,
+			{ r1: 2, c1: 0, r2: 3, c2: 0 },
+			{ style: "percent", decimals: 2, locale: "en-US", grouping: false },
+		);
+		expect(n).toBe(2);
+		expect(grid(model).slice(1)).toEqual([
+			["0.5928"],
+			["59.28% %%=AVERAGE(A2:A2)%%"],
+			["59.28% %%=A2%%"],
+		]);
+	});
+
+	it("formats a chained formula from its dependency's computed value, not its stored display (#26)", () => {
+		// B holds `=AVERAGE(A2:A2)` with stored display `1` (true 0.5928). A
+		// percent format on `=B3*100` must give 59.28%, not 100.00% — the
+		// dependency's value is computed, the way recalculate resolves it,
+		// not read off its rounded text.
+		const model = parseTable(
+			"| V |\n| --- |\n| 0.5928 |\n| 1 %%=AVERAGE(A2:A2)%% |\n| %%=A3*100%% |\n",
+		);
+		const n = formatNumbers(
+			model,
+			{ r1: 3, c1: 0, r2: 3, c2: 0 },
+			{ style: "number", decimals: 2, locale: "en-US", grouping: false },
+		);
+		expect(n).toBe(1);
+		expect(grid(model).slice(1)).toEqual([
+			["0.5928"],
+			["1 %%=AVERAGE(A2:A2)%%"],
+			["59.28 %%=A3*100%%"],
+		]);
+	});
+
+	it("leaves a formula cell that already reads as a date alone (#26)", () => {
+		// No %%date%% mark: the display is a date because dateText kept it one.
+		// Formatting its serial as a number would destroy the date for good —
+		// the recalculation cannot restore a display that no longer reads as one.
+		const model = parseTable(
+			"| D |\n| --- |\n| 5 |\n| 2026-03-15 %%=A2-A2+46368%% |\n",
+		);
+		const n = formatNumbers(
+			model,
+			{ r1: 2, c1: 0, r2: 2, c2: 0 },
+			{ style: "currency", decimals: 2, locale: "en-US", currency: "USD", grouping: true },
+		);
+		expect(n).toBe(0);
+		expect(grid(model).slice(1)).toEqual([
+			["5"],
+			["2026-03-15 %%=A2-A2+46368%%"],
+		]);
 	});
 
 	it("keeps a formula's markers and skips a date display", () => {

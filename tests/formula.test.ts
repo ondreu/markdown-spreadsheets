@@ -177,6 +177,27 @@ describe("expression language", () => {
 		expect(getRaw(m, 3, 0)).toBe("2,501.00 %%=A3+1%%");
 	});
 
+	it("keeps a percent-formatted display through a recalculation at default decimals (#26)", () => {
+		// The full #26 round trip: with global Decimal places 0 the stored
+		// display is `1`, Format numbers (Percent / 2) writes `59.28%` from the
+		// computed value, and the recalculation guard must then leave that text
+		// alone — it parses back to the same 0.5928.
+		const m = grid([["V"], ["0.5928"], ["1 %%=AVERAGE(A2:A2)%%"]]);
+		const n = formatNumbers(
+			m,
+			{ r1: 2, c1: 0, r2: 2, c2: 0 },
+			{ style: "percent", decimals: 2, locale: "en-US", grouping: false },
+			{ locale: "en-US" },
+		);
+		expect(n).toBe(1);
+		expect(getRaw(m, 2, 0)).toBe("59.28% %%=AVERAGE(A2:A2)%%");
+
+		const format = (v: number) =>
+			formatStoredResult(v, { decimals: 0, locale: "en-US", formatted: false });
+		recalculate(m, { numberOpts: { locale: "en-US" }, format });
+		expect(getRaw(m, 2, 0)).toBe("59.28% %%=AVERAGE(A2:A2)%%");
+	});
+
 	it("keeps percent and currency displays when the opt-in rewrites plain numbers", () => {
 		const m = grid([["A"], ["50% %%=1/2%%"], ["$5 %%=10/2%%"], ["2500 %%=A2*0+2500%%"]]);
 		const format = (v: number) => formatStoredResult(v, { decimals: 2, locale: "en-US", formatted: true });

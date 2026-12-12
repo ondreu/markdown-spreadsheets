@@ -997,6 +997,20 @@ display and expression, formats only the display, and rebuilds the cell with `wi
 so the formula, a conditional rule and a date marker survive. A date marker is left alone: turning
 `2026-03-15` into a currency is not a number format.
 
+The formatted number is the value the expression computes, not the text it last stored (#26): the
+stored display can be stale, or rounded away by the global Decimal places setting — `0.5928` stored
+as `1` would format to `100.00%`, and the next recalculation would read that back as 1.0 and put the
+`1` back, so the per-cell format could never stick. Evaluating the expression gives the panel the real
+value to format; when it cannot be evaluated to a number the panel falls back to the stored display.
+The expression itself is never touched, so `59.28%` is then kept by the recalculation guard, which
+reads it back as the same `0.5928` — as long as the panel's decimals can represent the value exactly
+enough for that read-back (the guard's tolerance is tight by design, so `1/3` at percent/2 still
+loses to the global rounding on the next pass; that is the panel precision the user asked for, not
+a lost format). A chained cell formats from its dependency's computed value (`formulaValues`, the
+same topological pass `recalculate` runs), so a format on `=B2*100` is not baked from B2's rounded
+display either. A display that already reads as a date is left alone with or without the marker:
+formatting its serial would destroy the date, and `dateText` could not restore it.
+
 The parser also reads the currency names the writer itself emits — `CZK 2,500.00`, `2 500,00 Kč`,
 `US$ 5` — because a formatted result that a formula cannot read back is worse than no format at
 all. This is what lets a formula reference a cell that `Format numbers` turned into currency. The
