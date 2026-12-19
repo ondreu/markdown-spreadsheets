@@ -1,6 +1,7 @@
 import { addrKey, colIndex, colName, parseAddrKey, type CellAddr } from "../model/address";
 import { getRaw, recomputeUsedRange, setRaw, type GridModel } from "../model/GridModel";
 import {
+	displayRoundingTolerance,
 	isoFromSerial,
 	parseNumber,
 	serialFromIsoDate,
@@ -1448,12 +1449,16 @@ function displayText(v: CellValue): string {
 
 /* ------------------------------------------------------------ recalculation */
 
-export interface RecalcOptions {
+/** Options shared by the evaluation itself, with or without writing the result back. */
+export interface EvaluationOptions {
 	numberOpts?: NumberParseOptions;
-	/** Turns a computed value into the cell's display text. */
-	format: (value: number) => string;
 	/** The note's other tables, by position, so `Table2!B3` can be read. */
 	tables?: ReadonlyArray<CellSource | null>;
+}
+
+export interface RecalcOptions extends EvaluationOptions {
+	/** Turns a computed value into the cell's display text. */
+	format: (value: number) => string;
 	/**
 	 * Rewrite a display that already reads as the computed number. Off by default: the skip keeps
 	 * two machines with different locales from rewriting the note back and forth. The stored-format
@@ -1484,17 +1489,25 @@ interface FormulaEntry {
 	parseError: FormulaError | null;
 }
 
+interface FormulaEvaluation {
+	/** Every formula cell, in row-major order. */
+	entries: FormulaEntry[];
+	/** What each one computes; a cell the sort could not reach is `#CYCLE!`. */
+	computed: Map<CellAddr, CellValue>;
+}
+
 /**
- * Recomputes every formula cell and writes the display values back.
+ * Evaluates every formula cell of `model` without writing anything: the topological pass
+ * {@link recalculate} runs, shared so a caller that needs the computed numbers themselves
+ * (`formulaValues`, for `formatNumbers`, #26) cannot drift from what recalculation sees.
  *
  * Order is a topological sort (Kahn) over formula-to-formula references, so no cell is evaluated
  * before what it reads and nothing recurses through the cells — a running total down two thousand
  * rows would otherwise be two thousand nested calls. Whatever is left when the sort runs dry is on
- * a cycle or downstream of one, and shows `#CYCLE!`.
- *
- * A cell is only written when its text actually changes, so an unchanged table stays clean.
+ * a cycle or downstream of one and is recorded as `#CYCLE!`. Returns null when the table has no
+ * formula cells at all.
  */
-export function recalculate(model: GridModel, opts: RecalcOptions): RecalcResult {
+function evaluateFormulaCells(model: GridModel, opts: EvaluationOptions): FormulaEvaluation | null {
 	const entries = new Map<CellAddr, FormulaEntry>();
 	let rows = 0;
 	let cols = 0;
@@ -1513,7 +1526,7 @@ export function recalculate(model: GridModel, opts: RecalcOptions): RecalcResult
 		}
 		entries.set(key, { key, row, col, raw: cell.raw, cell: f, ast, parseError });
 	}
-	if (entries.size === 0) return { changed: [], errors: [] };
+	if (entries.size === 0) return null;
 
 	const computed = new Map<CellAddr, CellValue>();
 	const source: CellSource = {
@@ -1556,6 +1569,23 @@ export function recalculate(model: GridModel, opts: RecalcOptions): RecalcResult
 	for (const entry of all) {
 		if (!computed.has(entry.key)) computed.set(entry.key, { t: "err", code: "#CYCLE!", message: "Circular reference" });
 	}
+	return { entries: all, computed };
+}
+
+/**
+ * Recomputes every formula cell and writes the display values back.
+ *
+ * Order is a topological sort (Kahn) over formula-to-formula references, so no cell is evaluated
+ * before what it reads and nothing recurses through the cells — a running total down two thousand
+ * rows would otherwise be two thousand nested calls. Whatever is left when the sort runs dry is on
+ * a cycle or downstream of one, and shows `#CYCLE!`.
+ *
+ * A cell is only written when its text actually changes, so an unchanged table stays clean.
+ */
+export function recalculate(model: GridModel, opts: RecalcOptions): RecalcResult {
+	const evaluation = evaluateFormulaCells(model, opts);
+	if (evaluation === null) return { changed: [], errors: [] };
+	const { entries: all, computed } = evaluation;
 
 	const result: RecalcResult = { changed: [], errors: [] };
 	for (const entry of all) {
@@ -1575,7 +1605,18 @@ export function recalculate(model: GridModel, opts: RecalcOptions): RecalcResult
 				// human has chosen the locale-dependent form (decision 51).
 				if (!opts.forceFormat || !isPlainNumberDisplay(entry.cell.display)) {
 					const shown = parseNumber(entry.cell.display, opts.numberOpts);
-					if (shown !== null && Math.abs(shown - n) <= 1e-9 * Math.max(1, Math.abs(shown))) continue;
+					if (shown !== null) {
+						// A decorated display (percent, currency, accounting) carries the precision the
+						// person chose for this cell. A computed value that still rounds to the same
+						// text must stay: `33.33%` is 1/3 at two decimals and would otherwise be
+						// replaced by the global `0` on every recalculation (#26). Plain displays keep
+						// the exactness guard — the global format owns those.
+						const exact = 1e-9 * Math.max(1, Math.abs(shown));
+						const tolerance = isPlainNumberDisplay(entry.cell.display)
+							? exact
+							: Math.max(exact, displayRoundingTolerance(entry.cell.display, opts.numberOpts));
+						if (Math.abs(shown - n) <= tolerance) continue;
+					}
 				}
 				text = opts.format(n);
 			}
@@ -1617,7 +1658,7 @@ function dateText(entry: FormulaEntry, value: number): string | null {
 	return shown !== null && Math.abs(value - shown) <= 36_500 ? isoFromSerial(value) : null;
 }
 
-function evaluateEntry(entry: FormulaEntry, source: CellSource, opts: RecalcOptions): CellValue {
+function evaluateEntry(entry: FormulaEntry, source: CellSource, opts: EvaluationOptions): CellValue {
 	if (entry.ast === null) {
 		const problem = entry.parseError ?? new FormulaError("#ERROR!", "The formula cannot be read");
 		return { t: "err", code: problem.code, message: problem.message };
@@ -2001,109 +2042,25 @@ export function computeColumn(model: GridModel, target: number, expr: string, op
 /**
  * The computed numeric values of every formula cell in `model`, by address.
  *
- * This is the evaluation half of {@link recalculate} on its own: the same
- * topological pass over formula-to-formula references, without writing
- * anything back. A cell that depends on another formula cell reads that
- * cell's computed value here, not its stored display — which may be stale,
- * or rounded away by the global Decimal places setting (#26). Cells outside
- * the table (cross-table references) are not resolved in this pass; they
- * read as errors, as they would without the workbook context.
+ * This is the evaluation half of {@link recalculate} on its own — the same shared
+ * {@link evaluateFormulaCells} pass, without writing anything back. A cell that depends on
+ * another formula cell reads that cell's computed value here, not its stored display — which may
+ * be stale, or rounded away by the global Decimal places setting (#26). `tables` carries the
+ * note's other tables the way `recalculate`'s `tables` does, so `Table2!B2` resolves to what the
+ * workbook calculation reads.
  *
- * {@link formulaValue} and `formatNumbers` format from these values: a
- * format applied to a stored display would bake its rounding in, and the
- * next recalculation would overwrite it again.
+ * `formatNumbers` formats from these values: a format applied to a stored display would bake
+ * its rounding in, and the next recalculation would overwrite it again.
  */
-export function formulaValues(
-	model: GridModel,
-	opts: { numberOpts?: NumberParseOptions } = {},
-): Map<string, number> {
-	const entries = new Map<CellAddr, FormulaEntry>();
-	let rows = 0;
-	let cols = 0;
-	for (const [key, cell] of model.cells) {
-		const { row, col } = parseAddrKey(key);
-		rows = Math.max(rows, row + 1);
-		cols = Math.max(cols, col + 1);
-		const f = parseFormulaCell(cell.raw);
-		if (f === null) continue;
-		let ast: Node | null = null;
-		let parseError: FormulaError | null = null;
-		try {
-			ast = parseExpr(f.expr);
-		} catch (e) {
-			parseError = asFormulaError(e);
-		}
-		entries.set(key, { key, row, col, raw: cell.raw, cell: f, ast, parseError });
-	}
+export function formulaValues(model: GridModel, opts: EvaluationOptions = {}): Map<string, number> {
 	const out = new Map<string, number>();
-	if (entries.size === 0) return out;
-
-	const computed = new Map<CellAddr, CellValue>();
-	const source: CellSource = {
-		rows,
-		cols,
-		value(row, col) {
-			const key = addrKey(row, col);
-			if (entries.has(key)) return computed.get(key) ?? { t: "err", code: "#CYCLE!" };
-			return classify(getRaw(model, row, col), opts.numberOpts);
-		},
-	};
-	const recalcOpts: RecalcOptions = { format: String, numberOpts: opts.numberOpts };
-
-	const all = Array.from(entries.values()).sort((a, b) => a.row - b.row || a.col - b.col);
-	const pending = new Map<CellAddr, number>();
-	const dependents = new Map<CellAddr, CellAddr[]>();
-	for (const entry of all) {
-		const deps = entry.ast === null ? new Set<CellAddr>() : formulaDeps(entry.ast, all);
-		pending.set(entry.key, deps.size);
-		for (const dep of deps) {
-			const list = dependents.get(dep);
-			if (list === undefined) dependents.set(dep, [entry.key]);
-			else list.push(entry.key);
-		}
-	}
-
-	const queue = all.filter((e) => pending.get(e.key) === 0);
-	for (let qi = 0; qi < queue.length; qi++) {
-		const entry = queue[qi];
-		computed.set(entry.key, evaluateEntry(entry, source, recalcOpts));
-		for (const dependent of dependents.get(entry.key) ?? []) {
-			const left = (pending.get(dependent) ?? 0) - 1;
-			pending.set(dependent, left);
-			if (left === 0) {
-				const next = entries.get(dependent);
-				if (next !== undefined) queue.push(next);
-			}
-		}
-	}
-	for (const entry of all) {
-		const value = computed.get(entry.key);
-		if (value?.t === "num") out.set(entry.key, clean(value.n));
+	const evaluation = evaluateFormulaCells(model, opts);
+	if (evaluation === null) return out;
+	for (const entry of evaluation.entries) {
+		const value = evaluation.computed.get(entry.key);
+		if (value?.t === "num" && Number.isFinite(value.n)) out.set(entry.key, clean(value.n));
 	}
 	return out;
-}
-
-export function formulaValue(
-	expr: string,
-	model: GridModel,
-	row: number,
-	opts: { numberOpts?: NumberParseOptions; tables?: CellSource[] } = {},
-): number | null {
-	const text = (expr.trim().startsWith("=") ? expr.trim().slice(1) : expr.trim()).trim();
-	if (text === "") return null;
-	let ast: Node;
-	try {
-		ast = new Parser(tokenize(text), null).parse();
-	} catch {
-		return null;
-	}
-	const source: CellSource = sourceOf(model, opts.numberOpts);
-	try {
-		const value = evalValue(ast, { source, row, numberOpts: opts.numberOpts, tables: opts.tables });
-		return value.t === "num" ? clean(value.n) : null;
-	} catch {
-		return null;
-	}
 }
 
 /**

@@ -1001,15 +1001,23 @@ The formatted number is the value the expression computes, not the text it last 
 stored display can be stale, or rounded away by the global Decimal places setting — `0.5928` stored
 as `1` would format to `100.00%`, and the next recalculation would read that back as 1.0 and put the
 `1` back, so the per-cell format could never stick. Evaluating the expression gives the panel the real
-value to format; when it cannot be evaluated to a number the panel falls back to the stored display.
-The expression itself is never touched, so `59.28%` is then kept by the recalculation guard, which
-reads it back as the same `0.5928` — as long as the panel's decimals can represent the value exactly
-enough for that read-back (the guard's tolerance is tight by design, so `1/3` at percent/2 still
-loses to the global rounding on the next pass; that is the panel precision the user asked for, not
-a lost format). A chained cell formats from its dependency's computed value (`formulaValues`, the
-same topological pass `recalculate` runs), so a format on `=B2*100` is not baked from B2's rounded
-display either. A display that already reads as a date is left alone with or without the marker:
-formatting its serial would destroy the date, and `dateText` could not restore it.
+value to format. A formula that does not evaluate to a number (text, error, a cycle) is left alone:
+its display is not a number, and a format written over it would be discarded by the recalculation in
+the same step. The expression itself is never touched. A chained cell formats from its dependency's
+computed value — `formulaValues` uses the same shared evaluation pass `recalculate` runs — and the
+panel passes the note's sibling tables the way the workbook calculation does, so `Table2!B2` resolves
+before formatting instead of falling back to a rounded display.
+
+The recalculation guard then keeps a formatted display when it is a faithful rounding of the computed
+value at the precision the display itself carries: `59.28%` reads back as 0.5928, and `33.33%` is 1/3
+at two decimal places (half a unit in the last displayed digit is the tolerance, and percent/permille
+scale it). That is what lets a repeating decimal keep the percent format instead of collapsing to the
+globally rounded `0` on the next pass. Plain displays have no precision of their own and keep the
+exactness guard — the global Decimal places setting owns those. A formula cell's display that already
+reads as a date is left alone with or without the marker: formatting its serial would destroy the
+date, and `dateText` could not restore it. When the computed value changes enough that the old display
+is no longer a correct rounding of it, the recalculation writes the global format as before; the note
+has no place to store a per-cell format, so a format cannot outlive a value change.
 
 The parser also reads the currency names the writer itself emits — `CZK 2,500.00`, `2 500,00 Kč`,
 `US$ 5` — because a formatted result that a formula cannot read back is worse than no format at

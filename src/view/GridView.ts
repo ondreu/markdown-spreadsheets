@@ -22,7 +22,7 @@ import { defaultLayout, type NumberFormatDefaults, type TableLayout } from "../s
 import { aggregate, applyFunction, formatResult, summaryLine, type CalcFunction } from "../feature/QuickCalc";
 import { csvBytes, plainText, type CsvOptions } from "../feature/exportCsv";
 import { toHtmlTable, toJson } from "../feature/exportExtra";
-import { closeUnbalanced, computeColumn, flattenFormulas, hasDateMark, recalculate, setDateMark, totalsRow } from "../feature/formula";
+import { closeUnbalanced, computeColumn, flattenFormulas, hasDateMark, recalculate, setDateMark, sourceOf, totalsRow } from "../feature/formula";
 import { formatStoredResult } from "../feature/resultFormat";
 import { readTableBook, type TableBook } from "../feature/tableFile";
 import { countFormulas, formulaTotal, sheetToValues } from "../feature/importFormula";
@@ -937,17 +937,24 @@ export class GridView extends ItemView {
 	private recalcWithWorkbook(model: GridModel): number {
 		const host = this.host;
 		if (host === null || this.siblingIndex < 0) return this.recalculateLocal(model);
-		const tables: GridModel[] = [];
-		let next = 0;
-		for (let i = 0; i <= this.siblingTables.length; i++) {
-			tables.push(i === this.siblingIndex ? model : this.siblingTables[next++]);
-		}
+		const tables = this.workbookTables(model);
 		const result = recalculateWorkbook(tables, {
 			numberOpts: numberOptions(this.plugin.sidecar.settings),
 			format: (value) => host.formatValueFor(value),
 			forceFormat: storesFormattedResults(this.plugin.sidecar.settings),
 		});
 		return result.perTable[this.siblingIndex] ?? 0;
+	}
+
+	/** This table and its siblings, in the note's document order (`Table1`, `Table2`, …). */
+	private workbookTables(model: GridModel): GridModel[] {
+		if (this.siblingIndex < 0) return [model];
+		const tables: GridModel[] = [];
+		let next = 0;
+		for (let i = 0; i <= this.siblingTables.length; i++) {
+			tables.push(i === this.siblingIndex ? model : this.siblingTables[next++]);
+		}
+		return tables;
 	}
 
 	private recalculateLocal(model: GridModel): number {
@@ -2207,7 +2214,13 @@ export class GridView extends ItemView {
 			onSubmit: (options) => {
 				let n = 0;
 				host.mutate("Format numbers", () => {
-					n = formatNumbers(host.getModel(), host.getSelection().rect, options, host.numberOpts());
+					const model = host.getModel();
+					const numberOpts = host.numberOpts();
+					// The sibling tables, in document order, so `Table2!B2` resolves to the same cell
+					// recalculation reads — formatting a cross-table formula from its rounded display
+					// would otherwise rewrite it to the wrong number (#26).
+					const tables = this.workbookTables(model).map((table) => sourceOf(table, numberOpts));
+					n = formatNumbers(model, host.getSelection().rect, options, numberOpts, tables);
 				});
 				// The panel is a one-off rewrite, but its choices are worth keeping: the next open
 				// starts where this one ended, not at unrelated defaults (decision 50).
