@@ -1,9 +1,17 @@
 import { getRaw, recomputeUsedRange, setRaw, type GridModel } from "../model/GridModel";
-import { parseNumber, type NumberParseOptions } from "../model/numbers";
+import { addrKey } from "../model/address";
+import { parseNumber, serialFromIsoDate, type NumberParseOptions } from "../model/numbers";
 import { isDelimiterRow, splitCells } from "../model/parse";
 import type { TableLayout } from "../store/Sidecar";
 import { compareCells, deleteCols, deleteRows, insertCols, insertRows, normalizeRect, peelInline, type Rect } from "./ops";
-import { buildFormulaCell, hasDateMark, parseFormulaCell, withMarkerComments } from "./formula";
+import {
+	buildFormulaCell,
+	formulaValues,
+	hasDateMark,
+	parseFormulaCell,
+	withMarkerComments,
+	type CellSource,
+} from "./formula";
 
 /**
  * Data-shaping operations: split and merge columns, de-duplicate, multi-key sort, text and number
@@ -480,15 +488,26 @@ export interface NumberFormatOptions {
  * Rewrites the numeric cells of `rect` as formatted text. The header row is a label and is
  * skipped, as are code spans, whose text is literal on purpose.
  *
- * A formula cell is rewritten through its display: the expression and any rule/date markers stay
- * where they were, so `5 %%=A1%%` becomes `$5.00 %%=A1%%` rather than losing its formula. A cell
- * whose display is a date marker is left alone, because formatting a date as currency is not a
- * number format.
+ * A formula cell is rewritten through the value its expression computes: the expression and
+ * any rule/date markers stay where they were, so `5 %%=A1%%` becomes `1,234.00 %%=A1%%` (with
+ * A1's computed value) rather than losing its formula — and rather than formatting the `5`,
+ * which may be stale or rounded away (#26). A formula that does not evaluate to a number (text,
+ * error, cycle) is left alone: its display is not a number, and any format written over it would
+ * be discarded by the recalculation in the same step. `tables` is the note's other tables in
+ * position order, the same array `recalculate` takes, so `Table2!B2` resolves before formatting.
+ * A cell whose display is a date marker, or already reads as a date without one, is left alone,
+ * because formatting a date as currency is not a number format and would destroy the date.
  *
  * The result is plain text in the note — GFM has no number formats (D1) — so emphasis around the
  * number is kept: `**42**` stays bold. Returns the number of cells changed.
  */
-export function formatNumbers(model: GridModel, rect: Rect, opts: NumberFormatOptions, numberOpts?: NumberParseOptions): number {
+export function formatNumbers(
+	model: GridModel,
+	rect: Rect,
+	opts: NumberFormatOptions,
+	numberOpts?: NumberParseOptions,
+	tables?: ReadonlyArray<CellSource | null>,
+): number {
 	const r = normalizeRect(rect);
 	const d = Math.max(0, Math.min(10, Math.round(opts.decimals)));
 	let formatter: Intl.NumberFormat;
@@ -505,24 +524,18 @@ export function formatNumbers(model: GridModel, rect: Rect, opts: NumberFormatOp
 		return 0;
 	}
 
+	// Format the plain numeric cells first. A formula may read a cell of the same selection, and
+	// rounding that input changes what the formula computes; formatting the inputs before
+	// evaluating the formulas keeps the result independent of cell order and consistent with the
+	// recalculation that follows (#26).
+	let hasFormula = false;
 	let changed = 0;
 	for (let row = Math.max(1, r.r1); row <= r.r2; row++) {
 		for (let col = r.c1; col <= r.c2; col++) {
 			const raw = getRaw(model, row, col);
 			if (raw === "") continue;
-			const formula = parseFormulaCell(raw);
-			if (formula !== null) {
-				if (hasDateMark(raw)) continue;
-				const peeled = peelInline(formula.display);
-				if (peeled.layers.includes("`")) continue;
-				const n = parseNumber(peeled.inner, numberOpts);
-				if (n === null) continue;
-				let display = formatter.format(n);
-				for (let i = peeled.layers.length - 1; i >= 0; i--) display = `${peeled.layers[i]}${display}${peeled.layers[i]}`;
-				const next = withMarkerComments(buildFormulaCell(display, formula.expr), raw);
-				if (next === raw) continue;
-				setRaw(model, row, col, next);
-				changed++;
+			if (parseFormulaCell(raw) !== null) {
+				hasFormula = true;
 				continue;
 			}
 			const peeled = peelInline(raw);
@@ -531,6 +544,45 @@ export function formatNumbers(model: GridModel, rect: Rect, opts: NumberFormatOp
 			if (n === null) continue;
 			let next = formatter.format(n);
 			for (let i = peeled.layers.length - 1; i >= 0; i--) next = `${peeled.layers[i]}${next}${peeled.layers[i]}`;
+			if (next === raw) continue;
+			setRaw(model, row, col, next);
+			changed++;
+		}
+	}
+	if (!hasFormula) {
+		if (changed > 0) recomputeUsedRange(model);
+		return changed;
+	}
+
+	// The values every formula cell in the table computes, through the same pass recalculation
+	// runs (#26): a formula formats from its computed value, its dependencies' computed values,
+	// and the sibling tables the way the workbook calculation reads them. A plain-number selection
+	// never pays for this.
+	const computed = formulaValues(model, { numberOpts, tables });
+	for (let row = Math.max(1, r.r1); row <= r.r2; row++) {
+		for (let col = r.c1; col <= r.c2; col++) {
+			const raw = getRaw(model, row, col);
+			if (raw === "") continue;
+			const formula = parseFormulaCell(raw);
+			if (formula === null) continue;
+			if (hasDateMark(raw)) continue;
+			const peeled = peelInline(formula.display);
+			if (peeled.layers.includes("`")) continue;
+			// A display that already reads as a date stays a date: formatting its serial as a
+			// number would destroy it, and the recalculation would not restore it (dateText
+			// needs the date-shaped display).
+			if (serialFromIsoDate(peeled.inner) !== null) continue;
+			// Format the value the formula computes, not the text it last stored (#26): the
+			// stored display may already be rounded by the global Decimal places setting, so
+			// formatting it would bake that rounding in — `0.5928` stored as `1` would become
+			// `100.00%`, and the next recalculation would read it back as 1.0 and overwrite it
+			// again. A formula that computes no number (text, error, cycle) is left as it is:
+			// there is no number of its own to format.
+			const n = computed.get(addrKey(row, col));
+			if (n === undefined) continue;
+			let display = formatter.format(n);
+			for (let i = peeled.layers.length - 1; i >= 0; i--) display = `${peeled.layers[i]}${display}${peeled.layers[i]}`;
+			const next = withMarkerComments(buildFormulaCell(display, formula.expr), raw);
 			if (next === raw) continue;
 			setRaw(model, row, col, next);
 			changed++;

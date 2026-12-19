@@ -997,6 +997,30 @@ display and expression, formats only the display, and rebuilds the cell with `wi
 so the formula, a conditional rule and a date marker survive. A date marker is left alone: turning
 `2026-03-15` into a currency is not a number format.
 
+The formatted number is the value the expression computes, not the text it last stored (#26): the
+stored display can be stale, or rounded away by the global Decimal places setting — `0.5928` stored
+as `1` would format to `100.00%`, and the next recalculation would read that back as 1.0 and put the
+`1` back, so the per-cell format could never stick. Evaluating the expression gives the panel the real
+value to format. A formula that does not evaluate to a number (text, error, a cycle) is left alone:
+its display is not a number, and a format written over it would be discarded by the recalculation in
+the same step. The expression itself is never touched. A chained cell formats from its dependency's
+computed value — `formulaValues` uses the same shared evaluation pass `recalculate` runs — and the
+panel passes the note's sibling tables the way the workbook calculation does, so `Table2!B2` resolves
+before formatting instead of falling back to a rounded display. Plain cells of the selection are
+formatted before the formulas are evaluated, so a formula reads its input's formatted value and the
+result does not depend on which cell of the selection comes first.
+
+The recalculation guard then keeps a formatted display when it is a faithful rounding of the computed
+value at the precision the display itself carries: `59.28%` reads back as 0.5928, and `33.33%` is 1/3
+at two decimal places (half a unit in the last displayed digit is the tolerance, and percent/permille
+scale it). That is what lets a repeating decimal keep the percent format instead of collapsing to the
+globally rounded `0` on the next pass. Plain displays have no precision of their own and keep the
+exactness guard — the global Decimal places setting owns those. A formula cell's display that already
+reads as a date is left alone with or without the marker: formatting its serial would destroy the
+date, and `dateText` could not restore it. When the computed value changes enough that the old display
+is no longer a correct rounding of it, the recalculation writes the global format as before; the note
+has no place to store a per-cell format, so a format cannot outlive a value change.
+
 The parser also reads the currency names the writer itself emits — `CZK 2,500.00`, `2 500,00 Kč`,
 `US$ 5` — because a formatted result that a formula cannot read back is worse than no format at
 all. This is what lets a formula reference a cell that `Format numbers` turned into currency. The

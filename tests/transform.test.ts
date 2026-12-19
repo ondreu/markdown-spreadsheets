@@ -23,6 +23,8 @@ import {
 	type ColumnFilter,
 } from "../src/feature/transform";
 import { toHtmlTable, toJson } from "../src/feature/exportExtra";
+import { recalculate, sourceOf } from "../src/feature/formula";
+import { formatStoredResult } from "../src/feature/resultFormat";
 import type { TableLayout } from "../src/store/Sidecar";
 
 function layout(over: Partial<TableLayout> = {}): TableLayout {
@@ -227,21 +229,177 @@ describe("columnStats and distinctColumnValues", () => {
 });
 
 describe("formatNumbers", () => {
-	it("formats numeric data cells, keeping emphasis and rewriting a formula's display", () => {
+	it("formats numeric data cells, keeping emphasis and rewriting a formula's display from its value", () => {
+		// A formula cell is formatted from the value its expression computes
+		// (A1 here is 1234), not from the `5` it last stored — the stored text
+		// can be stale or globally rounded, and formatting it would bake that in
+		// (#26). The expression itself is untouched.
 		const model = parseTable("| 1234 |\n| --- |\n| 1234.5 |\n| **42** |\n| text |\n| 5 %%=A1%% |\n| `7` |\n");
 		const n = formatNumbers(model, { r1: 0, c1: 0, r2: 5, c2: 0 }, { style: "number", decimals: 2, locale: "en-US", grouping: true });
 		expect(n).toBe(3);
-		expect(grid(model).map((r) => r[0])).toEqual(["1234", "1,234.50", "**42.00**", "text", "5.00 %%=A1%%", "`7`"]);
+		expect(grid(model).map((r) => r[0])).toEqual(["1234", "1,234.50", "**42.00**", "text", "1,234.00 %%=A1%%", "`7`"]);
+	});
+
+	it("formats the value a formula computes, not its rounded stored display (#26)", () => {
+		// E18's stored display is `1` — the global Decimal places: 0 rounding of
+		// 0.5928. Formatting that text would write `100.00%`; formatting the
+		// computed value writes `59.28%`, which the recalculation guard then
+		// reads back as the same number and leaves alone.
+		const model = parseTable(
+			"| V |\n| --- |\n| 0.5928 |\n| 1 %%=AVERAGE(A2:A2)%% |\n| %%=A2%% |\n",
+		);
+		const n = formatNumbers(
+			model,
+			{ r1: 2, c1: 0, r2: 3, c2: 0 },
+			{ style: "percent", decimals: 2, locale: "en-US", grouping: false },
+		);
+		expect(n).toBe(2);
+		expect(grid(model).slice(1)).toEqual([
+			["0.5928"],
+			["59.28% %%=AVERAGE(A2:A2)%%"],
+			["59.28% %%=A2%%"],
+		]);
+	});
+
+	it("formats a chained formula from its dependency's computed value, not its stored display (#26)", () => {
+		// B holds `=AVERAGE(A2:A2)` with stored display `1` (true 0.5928). A
+		// percent format on `=B3*100` must give 59.28%, not 100.00% — the
+		// dependency's value is computed, the way recalculate resolves it,
+		// not read off its rounded text.
+		const model = parseTable(
+			"| V |\n| --- |\n| 0.5928 |\n| 1 %%=AVERAGE(A2:A2)%% |\n| %%=A3*100%% |\n",
+		);
+		const n = formatNumbers(
+			model,
+			{ r1: 3, c1: 0, r2: 3, c2: 0 },
+			{ style: "number", decimals: 2, locale: "en-US", grouping: false },
+		);
+		expect(n).toBe(1);
+		expect(grid(model).slice(1)).toEqual([
+			["0.5928"],
+			["1 %%=AVERAGE(A2:A2)%%"],
+			["59.28 %%=A3*100%%"],
+		]);
+	});
+
+	it("leaves a formula cell that already reads as a date alone (#26)", () => {
+		// No %%date%% mark: the display is a date because dateText kept it one.
+		// Formatting its serial as a number would destroy the date for good —
+		// the recalculation cannot restore a display that no longer reads as one.
+		const model = parseTable(
+			"| D |\n| --- |\n| 5 |\n| 2026-03-15 %%=A2-A2+46368%% |\n",
+		);
+		const n = formatNumbers(
+			model,
+			{ r1: 2, c1: 0, r2: 2, c2: 0 },
+			{ style: "currency", decimals: 2, locale: "en-US", currency: "USD", grouping: true },
+		);
+		expect(n).toBe(0);
+		expect(grid(model).slice(1)).toEqual([
+			["5"],
+			["2026-03-15 %%=A2-A2+46368%%"],
+		]);
 	});
 
 	it("keeps a formula's markers and skips a date display", () => {
-		const model = parseTable("| A |\n| --- |\n| 5 %%cf A2>1 bold%% %%=A2%% |\n| 2026-03-15 %%date%% %%=A2+1%% |\n");
-		const n = formatNumbers(model, { r1: 1, c1: 0, r2: 2, c2: 0 }, { style: "currency", decimals: 2, locale: "en-US", currency: "USD", grouping: true });
+		const model = parseTable("| A |\n| --- |\n| 5 |\n| 5 %%cf A3>1 bold%% %%=A2%% |\n| 2026-03-15 %%date%% %%=A2+1%% |\n");
+		const n = formatNumbers(model, { r1: 2, c1: 0, r2: 3, c2: 0 }, { style: "currency", decimals: 2, locale: "en-US", currency: "USD", grouping: true });
 		expect(n).toBe(1);
 		expect(grid(model).slice(1)).toEqual([
-			["$5.00 %%cf A2>1 bold%% %%=A2%%"],
+			["5"],
+			["$5.00 %%cf A3>1 bold%% %%=A2%%"],
 			["2026-03-15 %%date%% %%=A2+1%%"],
 		]);
+	});
+
+	it("keeps a rounded percent display of a repeating decimal through recalculation (#26)", () => {
+		// 1/3 has no exact two-decimal percent: the display 33.33% is the rounding a
+		// person asked the panel for, so the recalculation must keep it rather than
+		// replace it with the globally rounded 0.
+		const model = parseTable("| V |\n| --- |\n| 1 |\n| 0 %%=1/3%% |\n| 0 %%=2/3%% |\n");
+		const n = formatNumbers(
+			model,
+			{ r1: 2, c1: 0, r2: 3, c2: 0 },
+			{ style: "percent", decimals: 2, locale: "en-US", grouping: false },
+		);
+		expect(n).toBe(2);
+		expect(grid(model).slice(1)).toEqual([["1"], ["33.33% %%=1/3%%"], ["66.67% %%=2/3%%"]]);
+
+		const format = (v: number) =>
+			formatStoredResult(v, { decimals: 0, locale: "en-US", formatted: false });
+		recalculate(model, { numberOpts: { locale: "en-US" }, format });
+		expect(grid(model).slice(1)).toEqual([["1"], ["33.33% %%=1/3%%"], ["66.67% %%=2/3%%"]]);
+	});
+
+	it("leaves a formula whose result is not a number alone", () => {
+		// Formatting the stale numeric display of a text or error result would be
+		// overwritten by the recalculation in the same step, so the cell is skipped.
+		const model = parseTable("| A |\n| --- |\n| 100 |\n| 100 %%=IF(1,\"100\",\"\")%% |\n| 100 %%=1/0%% |\n");
+		const n = formatNumbers(model, { r1: 1, c1: 0, r2: 3, c2: 0 }, { style: "number", decimals: 2, locale: "en-US", grouping: true });
+		expect(n).toBe(1);
+		expect(grid(model).slice(1)).toEqual([
+			["100.00"],
+			["100 %%=IF(1,\"100\",\"\")%%"],
+			["100 %%=1/0%%"],
+		]);
+	});
+
+	it("formats a cross-table formula from its computed value (#26)", () => {
+		// E18 in the issue can also point at another table of the note. formatNumbers
+		// gets the same sibling sources recalculation uses, so Table2!A2 resolves to
+		// its 0.5928 rather than falling back to the rounded stored display `1`.
+		const here = parseTable("| V |\n| --- |\n| 1 %%=Table2!A2%% |\n");
+		const other = parseTable("| V |\n| --- |\n| 0.5928 |\n");
+		const sources = [sourceOf(here, { locale: "en-US" }), sourceOf(other, { locale: "en-US" })];
+		const n = formatNumbers(
+			here,
+			{ r1: 1, c1: 0, r2: 1, c2: 0 },
+			{ style: "percent", decimals: 2, locale: "en-US", grouping: false },
+			{ locale: "en-US" },
+			sources,
+		);
+		expect(n).toBe(1);
+		expect(grid(here).slice(1)).toEqual([["59.28% %%=Table2!A2%%"]]);
+
+		recalculate(here, {
+			numberOpts: { locale: "en-US" },
+			tables: [sourceOf(here, { locale: "en-US" }), sourceOf(other, { locale: "en-US" })],
+			format: (v) => formatStoredResult(v, { decimals: 0, locale: "en-US", formatted: false }),
+		});
+		expect(grid(here).slice(1)).toEqual([["59.28% %%=Table2!A2%%"]]);
+	});
+
+	it("keeps the fullwidth yen currency the ja-JP writer emits (#26)", () => {
+		const model = parseTable("| A |\n| --- |\n| 1234.5 |\n| 1234.5 %%=A2%% |\n");
+		const n = formatNumbers(
+			model,
+			{ r1: 1, c1: 0, r2: 2, c2: 0 },
+			{ style: "currency", decimals: 2, locale: "ja-JP", currency: "JPY", grouping: true },
+			{ locale: "ja-JP" },
+		);
+		expect(n).toBe(2);
+		expect(grid(model).slice(1)).toEqual([["￥1,234.50"], ["￥1,234.50 %%=A2%%"]]);
+
+		recalculate(model, {
+			numberOpts: { locale: "ja-JP" },
+			format: (v) => formatStoredResult(v, { decimals: 0, locale: "ja-JP", formatted: false }),
+		});
+		expect(grid(model).slice(1)).toEqual([["￥1,234.50"], ["￥1,234.50 %%=A2%%"]]);
+	});
+
+	it("formats a selection with a formula and its input the same way in either cell order (#26)", () => {
+		// A2 reads B2; formatting B2 to percent/0 rounds 0.5928 to 59%, so the
+		// formula must be evaluated after its input is formatted — otherwise the
+		// result depends on which cell comes first in the selection.
+		const model = parseTable("| A | B |\n| --- | --- |\n| %%=B2*100%% | 0.5928 |\n");
+		const n = formatNumbers(model, { r1: 1, c1: 0, r2: 1, c2: 1 }, { style: "percent", decimals: 0, locale: "en-US", grouping: false });
+		expect(n).toBe(2);
+		expect(grid(model).slice(1)).toEqual([["5900% %%=B2*100%%", "59%"]]);
+		recalculate(model, {
+			numberOpts: { locale: "en-US" },
+			format: (v) => formatStoredResult(v, { decimals: 0, locale: "en-US", formatted: false }),
+		});
+		expect(grid(model).slice(1)).toEqual([["5900% %%=B2*100%%", "59%"]]);
 	});
 
 	it("formats percent and currency", () => {

@@ -7,10 +7,10 @@
 
 /** Every space-like character that can turn up as a thousands separator. */
 const SPACES = /[\s\u00a0\u202f\u2009\u2007\u2060]/g;
-/** Currency symbols and the Unicode currency block. */
-const CURRENCY = /[$€£¥₽₴₹¢₠-₿]/g;
+/** Currency symbols and the Unicode currency block, plus the fullwidth forms `Intl` writes (ja-JP JPY is ￥). */
+const CURRENCY = /[$€£¥₽₴₹¢₠-₿＄￠￡￥￦]/g;
 /** The same set without the stateful `g` flag, for a single test. */
-const CURRENCY_MARK = /[$€£¥₽₴₹¢₠-₿]/;
+const CURRENCY_MARK = /[$€£¥₽₴₹¢₠-₿＄￠￡￥￦]/;
 const PERCENT_MARK = /[%\u2030]/;
 
 /**
@@ -102,6 +102,36 @@ export function isPlainNumberDisplay(text: string): boolean {
 	if (stripCurrencyName(core) !== core) return false;
 	if (PERCENT_MARK.test(core) || CURRENCY_MARK.test(core)) return false;
 	return !/^\(.*\)$/.test(core);
+}
+
+/**
+ * Half a unit in the last decimal place a displayed number carries: how far a computed value may
+ * be from the number the display reads back as and still be the same display.
+ *
+ * `33.33%` is the two-decimal percent display of anything from 0.33325 to 0.33335, so a
+ * recalculation must not overwrite it with the globally rounded `0` (#26). Plain numbers have no
+ * precision of their own — the caller keeps its exactness guard for them — so this is meant for
+ * percent, currency and accounting displays, where a person chose the format and its decimals.
+ * Returns 0 when the text carries no fixed last digit to round against.
+ */
+export function displayRoundingTolerance(text: string, opts: NumberParseOptions = {}): number {
+	let s = stripInlineMarkdown(stripObsidianComments(text)).trim();
+	if (s === "") return 0;
+	s = stripCurrencyName(s);
+	let scale = 1;
+	if (s.endsWith("%")) {
+		scale = 0.01;
+		s = s.slice(0, -1);
+	}
+	s = s.replace(SPACES, "").replace(CURRENCY, "");
+	if (s.startsWith("(") && s.endsWith(")")) s = s.slice(1, -1);
+	if (s === "" || /[eE]/.test(s)) return 0;
+	const decSep = resolveDecimalSeparator(s, opts.locale);
+	if (!groupingIsValid(s, decSep)) return 0;
+	const cut = s.lastIndexOf(decSep);
+	const fraction = cut === -1 ? "" : s.slice(cut + 1);
+	if (!/^\d*$/.test(fraction)) return 0;
+	return (10 ** -fraction.length * scale) / 2;
 }
 
 /** The decimal range the settings tab and the Format numbers panel share. */
