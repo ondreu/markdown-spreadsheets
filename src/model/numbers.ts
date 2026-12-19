@@ -7,10 +7,10 @@
 
 /** Every space-like character that can turn up as a thousands separator. */
 const SPACES = /[\s\u00a0\u202f\u2009\u2007\u2060]/g;
-/** Currency symbols and the Unicode currency block. */
-const CURRENCY = /[$€£¥₽₴₹¢₠-₿]/g;
+/** Currency symbols and the Unicode currency block, plus the fullwidth forms `Intl` writes (ja-JP JPY is ￥). */
+const CURRENCY = /[$€£¥₽₴₹¢₠-₿＄￠￡￥￦]/g;
 /** The same set without the stateful `g` flag, for a single test. */
-const CURRENCY_MARK = /[$€£¥₽₴₹¢₠-₿]/;
+const CURRENCY_MARK = /[$€£¥₽₴₹¢₠-₿＄￠￡￥￦]/;
 const PERCENT_MARK = /[%\u2030]/;
 
 /**
@@ -121,9 +121,6 @@ export function displayRoundingTolerance(text: string, opts: NumberParseOptions 
 	let scale = 1;
 	if (s.endsWith("%")) {
 		scale = 0.01;
-		s = s.slice(0, -1);
-	} else if (s.endsWith("\u2030")) {
-		scale = 0.001;
 		s = s.slice(0, -1);
 	}
 	s = s.replace(SPACES, "").replace(CURRENCY, "");

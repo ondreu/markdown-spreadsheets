@@ -369,6 +369,39 @@ describe("formatNumbers", () => {
 		expect(grid(here).slice(1)).toEqual([["59.28% %%=Table2!A2%%"]]);
 	});
 
+	it("keeps the fullwidth yen currency the ja-JP writer emits (#26)", () => {
+		const model = parseTable("| A |\n| --- |\n| 1234.5 |\n| 1234.5 %%=A2%% |\n");
+		const n = formatNumbers(
+			model,
+			{ r1: 1, c1: 0, r2: 2, c2: 0 },
+			{ style: "currency", decimals: 2, locale: "ja-JP", currency: "JPY", grouping: true },
+			{ locale: "ja-JP" },
+		);
+		expect(n).toBe(2);
+		expect(grid(model).slice(1)).toEqual([["￥1,234.50"], ["￥1,234.50 %%=A2%%"]]);
+
+		recalculate(model, {
+			numberOpts: { locale: "ja-JP" },
+			format: (v) => formatStoredResult(v, { decimals: 0, locale: "ja-JP", formatted: false }),
+		});
+		expect(grid(model).slice(1)).toEqual([["￥1,234.50"], ["￥1,234.50 %%=A2%%"]]);
+	});
+
+	it("formats a selection with a formula and its input the same way in either cell order (#26)", () => {
+		// A2 reads B2; formatting B2 to percent/0 rounds 0.5928 to 59%, so the
+		// formula must be evaluated after its input is formatted — otherwise the
+		// result depends on which cell comes first in the selection.
+		const model = parseTable("| A | B |\n| --- | --- |\n| %%=B2*100%% | 0.5928 |\n");
+		const n = formatNumbers(model, { r1: 1, c1: 0, r2: 1, c2: 1 }, { style: "percent", decimals: 0, locale: "en-US", grouping: false });
+		expect(n).toBe(2);
+		expect(grid(model).slice(1)).toEqual([["5900% %%=B2*100%%", "59%"]]);
+		recalculate(model, {
+			numberOpts: { locale: "en-US" },
+			format: (v) => formatStoredResult(v, { decimals: 0, locale: "en-US", formatted: false }),
+		});
+		expect(grid(model).slice(1)).toEqual([["5900% %%=B2*100%%", "59%"]]);
+	});
+
 	it("formats percent and currency", () => {
 		const model = parseTable("| P | C |\n| --- | --- |\n| 0.25 | 3 |\n| 25 % | 1000 |\n");
 		formatNumbers(model, { r1: 1, c1: 0, r2: 2, c2: 0 }, { style: "percent", decimals: 0, locale: "en-US", grouping: false });

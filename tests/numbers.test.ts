@@ -95,6 +95,8 @@ describe("parseNumber", () => {
 		expect(parseNumber("US$ 5")).toBe(5);
 		expect(parseNumber("5 Kč")).toBe(5);
 		expect(parseNumber("5 kč")).toBe(5);
+		// ja-JP writes the fullwidth yen sign, which is a different code point from ¥.
+		expect(parseNumber("￥1,234.50", { locale: "ja-JP" })).toBe(1234.5);
 	});
 
 	it("does not mistake ordinary words for currency codes", () => {

@@ -524,42 +524,18 @@ export function formatNumbers(
 		return 0;
 	}
 
-	// Evaluated when the selection first holds a formula cell: the values every formula cell in
-	// the table computes, through the same pass recalculation runs (#26). A cell that depends on
-	// another formula cell must format from that cell's computed value, not its (possibly rounded)
-	// stored display. Plain-number selections never pay for a table full of formulas.
-	let computed: Map<string, number> | null = null;
-
+	// Format the plain numeric cells first. A formula may read a cell of the same selection, and
+	// rounding that input changes what the formula computes; formatting the inputs before
+	// evaluating the formulas keeps the result independent of cell order and consistent with the
+	// recalculation that follows (#26).
+	let hasFormula = false;
 	let changed = 0;
 	for (let row = Math.max(1, r.r1); row <= r.r2; row++) {
 		for (let col = r.c1; col <= r.c2; col++) {
 			const raw = getRaw(model, row, col);
 			if (raw === "") continue;
-			const formula = parseFormulaCell(raw);
-			if (formula !== null) {
-				if (hasDateMark(raw)) continue;
-				const peeled = peelInline(formula.display);
-				if (peeled.layers.includes("`")) continue;
-				// A display that already reads as a date stays a date: formatting
-				// its serial as a number would destroy it, and the recalculation
-				// would not restore it (dateText needs the date-shaped display).
-				if (serialFromIsoDate(peeled.inner) !== null) continue;
-				computed ??= formulaValues(model, { numberOpts, tables });
-				// Format the value the formula computes, not the text it last stored
-				// (#26): the stored display may already be rounded by the global
-				// Decimal places setting, so formatting it would bake that rounding
-				// in — `0.5928` stored as `1` would become `100.00%`, and the next
-				// recalculation would read it back as 1.0 and overwrite it again.
-				// A formula that computes no number (text, error, cycle) is left as
-				// it is: there is no number of its own to format.
-				const n = computed.get(addrKey(row, col));
-				if (n === undefined) continue;
-				let display = formatter.format(n);
-				for (let i = peeled.layers.length - 1; i >= 0; i--) display = `${peeled.layers[i]}${display}${peeled.layers[i]}`;
-				const next = withMarkerComments(buildFormulaCell(display, formula.expr), raw);
-				if (next === raw) continue;
-				setRaw(model, row, col, next);
-				changed++;
+			if (parseFormulaCell(raw) !== null) {
+				hasFormula = true;
 				continue;
 			}
 			const peeled = peelInline(raw);
@@ -568,6 +544,45 @@ export function formatNumbers(
 			if (n === null) continue;
 			let next = formatter.format(n);
 			for (let i = peeled.layers.length - 1; i >= 0; i--) next = `${peeled.layers[i]}${next}${peeled.layers[i]}`;
+			if (next === raw) continue;
+			setRaw(model, row, col, next);
+			changed++;
+		}
+	}
+	if (!hasFormula) {
+		if (changed > 0) recomputeUsedRange(model);
+		return changed;
+	}
+
+	// The values every formula cell in the table computes, through the same pass recalculation
+	// runs (#26): a formula formats from its computed value, its dependencies' computed values,
+	// and the sibling tables the way the workbook calculation reads them. A plain-number selection
+	// never pays for this.
+	const computed = formulaValues(model, { numberOpts, tables });
+	for (let row = Math.max(1, r.r1); row <= r.r2; row++) {
+		for (let col = r.c1; col <= r.c2; col++) {
+			const raw = getRaw(model, row, col);
+			if (raw === "") continue;
+			const formula = parseFormulaCell(raw);
+			if (formula === null) continue;
+			if (hasDateMark(raw)) continue;
+			const peeled = peelInline(formula.display);
+			if (peeled.layers.includes("`")) continue;
+			// A display that already reads as a date stays a date: formatting its serial as a
+			// number would destroy it, and the recalculation would not restore it (dateText
+			// needs the date-shaped display).
+			if (serialFromIsoDate(peeled.inner) !== null) continue;
+			// Format the value the formula computes, not the text it last stored (#26): the
+			// stored display may already be rounded by the global Decimal places setting, so
+			// formatting it would bake that rounding in — `0.5928` stored as `1` would become
+			// `100.00%`, and the next recalculation would read it back as 1.0 and overwrite it
+			// again. A formula that computes no number (text, error, cycle) is left as it is:
+			// there is no number of its own to format.
+			const n = computed.get(addrKey(row, col));
+			if (n === undefined) continue;
+			let display = formatter.format(n);
+			for (let i = peeled.layers.length - 1; i >= 0; i--) display = `${peeled.layers[i]}${display}${peeled.layers[i]}`;
+			const next = withMarkerComments(buildFormulaCell(display, formula.expr), raw);
 			if (next === raw) continue;
 			setRaw(model, row, col, next);
 			changed++;

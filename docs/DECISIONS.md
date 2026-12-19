@@ -1006,7 +1006,9 @@ its display is not a number, and a format written over it would be discarded by 
 the same step. The expression itself is never touched. A chained cell formats from its dependency's
 computed value — `formulaValues` uses the same shared evaluation pass `recalculate` runs — and the
 panel passes the note's sibling tables the way the workbook calculation does, so `Table2!B2` resolves
-before formatting instead of falling back to a rounded display.
+before formatting instead of falling back to a rounded display. Plain cells of the selection are
+formatted before the formulas are evaluated, so a formula reads its input's formatted value and the
+result does not depend on which cell of the selection comes first.
 
 The recalculation guard then keeps a formatted display when it is a faithful rounding of the computed
 value at the precision the display itself carries: `59.28%` reads back as 0.5928, and `33.33%` is 1/3
